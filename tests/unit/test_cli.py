@@ -19,6 +19,12 @@ def test_logging_keeps_request_urls_out():
     # httpx logs every request URL at INFO; a provider RPC URL can carry its key
     import logging
 
-    cli._setup_logging()
-    assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
-    assert logging.getLogger("usdc_stream.runner").getEffectiveLevel() == logging.INFO
+    root, httpx_log = logging.getLogger(), logging.getLogger("httpx")
+    before = root.level, httpx_log.level
+    try:
+        cli._setup_logging()
+        assert httpx_log.getEffectiveLevel() >= logging.WARNING
+        assert logging.getLogger("usdc_stream.runner").getEffectiveLevel() == logging.INFO
+    finally:
+        root.setLevel(before[0])
+        httpx_log.setLevel(before[1])

@@ -48,7 +48,8 @@ def _reorg_demo() -> int:
 
 
 def _setup_logging() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger().setLevel(logging.INFO)  # also when handlers were already installed
     logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines carry request URLs
 
 
