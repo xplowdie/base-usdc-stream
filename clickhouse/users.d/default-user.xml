@@ -1,0 +1,11 @@
+<!-- The default user without a password, reachable only through the 127.0.0.1 port mapping
+     (compose publishes 8123/9000 on 127.0.0.1 only). -->
+<clickhouse>
+    <users>
+        <default>
+            <networks>
+                <ip>::/0</ip>
+            </networks>
+        </default>
+    </users>
+</clickhouse>

@@ -1,0 +1,7 @@
+<clickhouse>
+    <!-- 1.5 GiB; the container's mem_limit is 2 GiB -->
+    <max_server_memory_usage>1610612736</max_server_memory_usage>
+    <logger>
+        <level>warning</level>
+    </logger>
+</clickhouse>

@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "USDC transfers on Base through Kafka into ClickHouse, with safe/finalized states and reorgs handled"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+  "clickhouse-connect==1.13.0",
+  "confluent-kafka==2.16.2",
   "httpx==0.28.1",
 ]
 

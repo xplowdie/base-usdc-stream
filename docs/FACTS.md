@@ -36,6 +36,14 @@ Measured or checked values the code and README rely on. Each line says when and 
 | Fixture | `tests/fixtures/hypersync_usdc.json`: blocks 65555621–65555640, 256 logs, a mint or burn at block 65555631 | 2026-12-04 |
 <!-- probe:end -->
 
+## Local stack (measured by `make test-integration`)
+
+| Fact | Value | Checked |
+|---|---|---|
+| Kafka → ClickHouse (message produced → row in `transfers`) | 1.43–1.45 s with `kafka_flush_interval_ms = 1000` | 2026-12-04 |
+| ClickHouse Kafka consumers after a ClickHouse restart | no partition for 35–45 s: the broker keeps the old group members until their session times out (librdkafka default 45 s); messages wait in Kafka, none lost | 2026-12-04 |
+| Memory at rest after the tests | ClickHouse 234 MiB of 2 GiB, Kafka 435 MiB of 1 GiB | 2026-12-04 |
+
 ## Choices made from these facts
 
 | Choice | Value | Why |
