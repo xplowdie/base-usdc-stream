@@ -5,9 +5,10 @@ from usdc_stream.messages import (
     BLOCK_VERSION,
     TRANSFER_VERSION,
     block_message,
+    deletion_message,
     transfer_message,
 )
-from usdc_stream.model import RawLog
+from usdc_stream.model import RawLog, StoredKey
 
 A = "0x" + "ab" * 20
 B = "0x" + "cd" * 20
@@ -56,3 +57,12 @@ def test_message_fields():
     assert (t["state"], t["kind"], t["observed_at"]) == ("finalized", "transfer", 1_733_300_000_123)
     b = block_message(10, "0xh", "safe", 1)
     assert set(b) == {"block_number", "block_hash", "status", "version", "observed_at"}
+
+
+def test_deletion_message_is_a_tombstone():
+    d = deletion_message(StoredKey(10, 3, "0x" + "11" * 32), 7)
+    assert set(d) == set(transfer_message(row(), "safe", 0))
+    assert (d["block_number"], d["log_index"], d["block_hash"]) == (10, 3, "0x" + "11" * 32)
+    assert (d["state"], d["version"], d["is_deleted"], d["observed_at"]) == ("deleted", 2, 1, 7)
+    # the payload is not known from the key; FINAL drops the row, so only valid types matter
+    assert (d["block_time"], d["tx_hash"], d["value"]) == (0, "", "0")

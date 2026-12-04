@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from .model import TransferRow
+from .model import StoredKey, TransferRow
 
 TransferState = Literal["safe", "deleted", "finalized"]
 BlockState = Literal["safe", "orphaned", "finalized"]
@@ -37,6 +37,29 @@ def transfer_message(row: TransferRow, state: TransferState, observed_at: int) -
         "state": state,
         "version": TRANSFER_VERSION[state],
         "is_deleted": 1 if state == "deleted" else 0,
+        "observed_at": observed_at,
+    }
+
+
+def deletion_message(key: StoredKey, observed_at: int) -> dict:
+    """A tombstone for a stored key: v2 with is_deleted = 1.
+
+    Only the key and the version matter (FINAL drops the row); the payload is not known from
+    the key, so it gets empty values of the right types for the Kafka table.
+    """
+    return {
+        "block_number": key.block_number,
+        "log_index": key.log_index,
+        "block_hash": key.block_hash,
+        "block_time": 0,
+        "tx_hash": "",
+        "from_addr": "",
+        "to_addr": "",
+        "value": "0",
+        "kind": "",
+        "state": "deleted",
+        "version": TRANSFER_VERSION["deleted"],
+        "is_deleted": 1,
         "observed_at": observed_at,
     }
 

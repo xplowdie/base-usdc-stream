@@ -2,7 +2,8 @@
 
 Three blocks arrive safe on hash A. The finalized chain then has block 2 on hash B with another
 log, so the safe transfer 2/A is deleted, 2/B arrives finalized and block 2/A is orphaned.
-The messages are built by hand with messages.py; detecting a reorg on the live chain comes later.
+The final messages come from reorg.finalize_range over the keys ClickHouse holds, as in the
+finalizer; only the finalized chain is made up here.
 
 Invariants: only demo.* and the demo database are touched (Store.reset_demo refuses any other
 database); finalization is sent only after the finalize gate saw a safe transfer above it;
@@ -19,6 +20,7 @@ from dataclasses import dataclass
 from .messages import block_message, transfer_message
 from .model import TransferRow
 from .producer import Producer
+from .reorg import finalize_range
 from .store import Store
 
 HASH_A = "0x" + "aa" * 32
@@ -93,14 +95,14 @@ def reorg_demo(
     before = _snapshot(store)
 
     final_hash = {n: HASH_B if n == 2 else HASH_A for n in BLOCKS}
-    final = (
-        (TOPIC_BLOCKS, [block_message(2, HASH_A, "orphaned", _now_ms())]
-         + [block_message(n, final_hash[n], "finalized", _now_ms()) for n in BLOCKS]),
-        (TOPIC_TRANSFERS, [transfer_message(_transfer(2, HASH_A), "deleted", _now_ms())]
-         + [transfer_message(_transfer(n, final_hash[n], log_index=1 if n == 2 else 0),
-                             "finalized", _now_ms()) for n in BLOCKS]),
+    result = finalize_range(
+        store.stored_keys(BLOCKS[0], BLOCKS[-1] + 1),
+        [_transfer(n, final_hash[n], log_index=1 if n == 2 else 0) for n in BLOCKS],
+        final_hash,
+        _now_ms(),
     )
-    sent += _send(producer, final)
+    sent += _send(producer, ((TOPIC_BLOCKS, result.block_msgs),
+                             (TOPIC_TRANSFERS, result.transfer_msgs)))
     _wait(lambda: store.events_count() == sent, f"{sent} messages in total", timeout_s)
     after = _snapshot(store)
 
