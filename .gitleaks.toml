@@ -1,0 +1,9 @@
+# Default gitleaks rules, plus the HyperSync bearer token shape (a UUID after HYPERSYNC_TOKEN=).
+[extend]
+useDefault = true
+
+[[rules]]
+id = "hypersync-token"
+description = "HyperSync API token"
+regex = '''HYPERSYNC_TOKEN\s*=\s*["']?[0-9a-fA-F-]{20,}'''
+keywords = ["hypersync_token"]

@@ -16,3 +16,29 @@ Measured or checked values the code and README rely on. Each line says when and 
 | EC2 instance type | `m7i-flex.large` (2 vCPU, 8 GiB, x86_64) is Free-tier eligible and launched in 13 s; chosen for the stack | 2026-12-04 |
 | Free-tier eligible types (eu-central-1) | c7i-flex.large, m7i-flex.large, t3.micro, t3.small, t4g.micro, t4g.small, t8i.micro, t8i.small, t9g.micro, t9g.small | 2026-12-04, `describe-instance-types --filters Name=free-tier-eligible,Values=true` |
 | Teardown | probe destroyed (RDS 3 min 22 s); `make aws-check` → 0 resources left; the RDS-managed master secret was removed with the instance | 2026-12-04 |
+
+<!-- probe:start -->
+## Base and HyperSync (written by `make probe`)
+
+| Fact | Value | Checked |
+|---|---|---|
+| HyperSync page (all USDC transfers, from finalized−2000) | 8108 logs, 465 blocks covered (`next_block` − `from_block`), 17.44 transfers/block | 2026-12-04 |
+| Log fields received | address, block_hash, block_number, data, log_index, topic0, topic1, topic2, transaction_hash | 2026-12-04 |
+| Block fields received | hash, number, timestamp | 2026-12-04 |
+| Page with no logs (blocks 1000–1100) | `next_block` = 1100, `data` chunks = 0, `archive_height` = 65920087 | 2026-12-04 |
+| Traffic per page | 445,488 bytes on the wire (gzip), 4,725,235 bytes JSON | 2026-12-04 |
+| Traffic per log | 55 bytes on the wire | 2026-12-04 |
+| USDC transfers per day (estimate) | 7,547,659 (17.44/block × 5.01 blocks/s) | 2026-12-04 |
+| Live traffic estimate | 0.41 GB/day, 0.038 Mbit/s on average | 2026-12-04 |
+| safe / finalized lag | safe median 36 s (11–77 s), finalized median 1,062 s (852–1,262 s), 5.01 blocks/s; 60 samples over one hour, 0 errors | 2026-11-28 |
+| ClickHouse LTS image (newest .3/.8 line) | `clickhouse/clickhouse-server:26.8.54.12` | 2026-12-04 |
+| Kafka image (newest release) | `apache/kafka:4.4.0` | 2026-12-04 |
+| Fixture | `tests/fixtures/hypersync_usdc.json`: blocks 65555621–65555640, 256 logs, a mint or burn at block 65555631 | 2026-12-04 |
+<!-- probe:end -->
+
+## Choices made from these facts
+
+| Choice | Value | Why |
+|---|---|---|
+| `MAX_MBPS` on the build machine | `0` (no extra cap) | pacing already caps HyperSync: ≤ ~450 KB per page every 3 s ≈ 1.2 Mbit/s; live flow ≈ 0.04 Mbit/s |
+| Backfill size | 2–5 million rows ≈ 6–16 hours of history; ~30–50 million ≈ 4–7 days | ~7.5 million USDC transfers per day on Base |
