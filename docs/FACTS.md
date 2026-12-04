@@ -51,9 +51,25 @@ Measured or checked values the code and README rely on. Each line says when and 
 | ClickHouse Kafka consumers after a ClickHouse restart | no partition for 35–45 s: the broker keeps the old group members until their session times out (librdkafka default 45 s); messages wait in Kafka, none lost | 2026-12-04 |
 | Memory at rest after the tests | ClickHouse 234 MiB of 2 GiB, Kafka 435 MiB of 1 GiB | 2026-12-04 |
 
+## Live flow (measured by a 30-minute `run`)
+
+`usdc-stream run` from a first start, 2026-12-04 13:20:52–13:50:52 UTC, `POLL_SECONDS=10`, `MAX_MBPS=0`; stopped with SIGTERM.
+
+| Fact | Value | Checked |
+|---|---|---|
+| First safe transfer in ClickHouse | 4.3 s after start (`live_start` = 66000272) | 2026-12-04 |
+| First finalized transfer in ClickHouse | 960 s after start | 2026-12-04 |
+| After 30 minutes | `wm_safe` 66009148, `wm_finalized` 66004994; 62,249 finalized rows in [66000272, 66004994], 48,772 safe rows above; safe rows below `wm_finalized + 1`: **0** | 2026-12-04 |
+| Chain rate | 8,877 blocks in 30 min (4.93 blocks/s), 12.5 USDC transfers per block, 111,021 transfers ≈ 5.3 million per day | 2026-12-04 |
+| HyperSync traffic (`fetch_stats`) | 69 safe pages 7.29 MB, 7 finalized pages 3.99 MB; 11.28 MB in all = 22.6 MB/hour (≈ 0.54 GB/day); 0.050 Mbit/s on average, 0.306 Mbit/s in the busiest minute | 2026-12-04 |
+| Kafka → ClickHouse (`observed_at` → `inserted_at`, safe transfers) | p50 1.03 s, p95 1.38 s, max 1.44 s | 2026-12-04 |
+| Reorgs | none in 30 minutes: 0 deletions, 0 orphaned blocks | 2026-12-04 |
+| Stop | SIGTERM → "stopped after a finished tick" in under 1 s | 2026-12-04 |
+| Errors | 0 warnings: no 429, no failed tick | 2026-12-04 |
+
 ## Choices made from these facts
 
 | Choice | Value | Why |
 |---|---|---|
-| `MAX_MBPS` on the build machine | `0` (no extra cap) | pacing already caps HyperSync: ≤ ~450 KB per page every 3 s ≈ 1.2 Mbit/s; live flow ≈ 0.04 Mbit/s |
-| Backfill size | 2–5 million rows ≈ 6–16 hours of history; ~30–50 million ≈ 4–7 days | ~7.5 million USDC transfers per day on Base |
+| `MAX_MBPS` on the build machine | `0` (no extra cap) | pacing already caps HyperSync: ≤ ~450 KB per page every 3 s ≈ 1.2 Mbit/s; the live flow measured 0.05 Mbit/s on average, 0.31 Mbit/s in its busiest minute |
+| Backfill size | 2–5 million rows ≈ 9–23 hours of history; ~30–50 million ≈ 6–9 days | ~5.3 million USDC transfers per day on Base (30 minutes of the live flow; one probe page had said 7.5 million) |
