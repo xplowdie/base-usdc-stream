@@ -1,4 +1,4 @@
-"""Command line: `python -m usdc_stream.cli reorg-demo | run`; later tasks add backfill, report.
+"""Command line: `python -m usdc_stream.cli reorg-demo | run | backfill | rebuild`.
 
 Exit code 0 only when the command did what it claims (the demo checks its own result), so CI
 can run it as a test.
@@ -11,12 +11,15 @@ import logging
 import signal
 import sys
 import threading
+import time
 from datetime import UTC, datetime
 
+from .backfill import backfill
 from .config import get_settings
 from .demo import EXPECTED, Snapshot, reorg_demo
 from .hypersync import HyperSync
 from .producer import Producer
+from .rebuild import check_target, rebuild
 from .rpc import Rpc
 from .runner import LIVE, RunConfig, run, tick
 from .store import Store
@@ -53,17 +56,28 @@ def _setup_logging() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines carry request URLs
 
 
-def _run() -> int:
-    """The live flow into the `default` database and the base.* topics, until SIGTERM/SIGINT."""
-    s = get_settings()
-    token = s.hypersync_token.get_secret_value()
+def _token() -> str | None:
+    token = get_settings().hypersync_token.get_secret_value()
     if not token:
         print("HYPERSYNC_TOKEN is empty: put it in .env (chmod 600)", file=sys.stderr)
-        return 2
-    _setup_logging()
+    return token or None
+
+
+def _stop_on_signals() -> threading.Event:
+    """SIGTERM/SIGINT set the event; the work loop stops at its next clean boundary."""
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
+    return stop
+
+
+def _run() -> int:
+    """The live flow into the `default` database and the base.* topics, until SIGTERM/SIGINT."""
+    if (token := _token()) is None:
+        return 2
+    s = get_settings()
+    _setup_logging()
+    stop = _stop_on_signals()
     rpc = Rpc(s.rpc_url)
     hs = HyperSync(s.hypersync_url, token, max_mbps=s.max_mbps)
     producer = Producer(s.kafka_bootstrap)
@@ -75,16 +89,73 @@ def _run() -> int:
     return 0
 
 
+def _backfill(from_block: int, to_block: int | None) -> int:
+    """Finalized history into `default` via base.*; exit 0 only when the whole range is done."""
+    if (token := _token()) is None:
+        return 2
+    s = get_settings()
+    _setup_logging()
+    stop = _stop_on_signals()
+    store = Store(s.clickhouse_url, "default", password=s.clickhouse_password.get_secret_value())
+    hs = HyperSync(s.hypersync_url, token, max_mbps=s.max_mbps)
+    started = time.monotonic()
+    try:
+        r = backfill(from_block, to_block, hs=hs, producer=Producer(s.kafka_bootstrap), store=store,
+                     now_fn=lambda: datetime.now(UTC), quiet_window=s.quiet_window or None,
+                     topics=LIVE, stop=stop)
+    except ValueError as e:
+        print(f"backfill refused: {e}", file=sys.stderr)
+        return 2
+    took = time.monotonic() - started
+    print(f"backfill [{r.from_block}, {r.to_block_excl}): {r.rows} rows, {r.pages} pages, "
+          f"{r.wire_bytes / 1e6:.1f} MB on the wire, {took:.0f} s "
+          f"({r.rows / took if took else 0:.0f} rows/s)")
+    if r.stopped:
+        print(f"stopped ({r.stopped}) before block {r.next_block}; run it again to resume")
+        return 1
+    print("complete; coverage recorded")
+    return 0
+
+
+def _rebuild(db: str, prefix: str, yes: bool) -> int:
+    try:
+        check_target(db, prefix, yes)
+    except ValueError as e:
+        print(f"rebuild refused: {e}", file=sys.stderr)
+        return 2
+    s = get_settings()
+    store = Store(s.clickhouse_url, db, password=s.clickhouse_password.get_secret_value())
+    r = rebuild(store, s.kafka_bootstrap, db, prefix, yes=yes)
+    print(f"rebuilt {r.database} from {prefix}.* in {r.seconds} s: "
+          f"{r.transfers} transfers, {r.blocks} blocks (FINAL)")
+    if r.groups_left:
+        print(f"consumer groups left (inactive, Kafka drops them after 7 days): "
+              f"{', '.join(r.groups_left)}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="usdc-stream")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("reorg-demo", help="safe → reorg → finalized, end to end on demo.* only")
     sub.add_parser("run", help="the live flow: HyperSync → Kafka base.* → ClickHouse default")
+    bf = sub.add_parser("backfill", help="finalized history before live_start, straight as v3")
+    bf.add_argument("--from-block", type=int, required=True)
+    bf.add_argument("--to-block", type=int, default=None,
+                    help="exclusive end; default live_start, where the live flow began")
+    rb = sub.add_parser("rebuild", help="refill transfers and blocks of one database from Kafka")
+    rb.add_argument("--db", required=True, help="default or demo")
+    rb.add_argument("--topics", required=True, help="that database's topic prefix: base or demo")
+    rb.add_argument("--yes", action="store_true", help="required for any database but demo")
     args = parser.parse_args(argv)
     if args.command == "reorg-demo":
         return _reorg_demo()
     if args.command == "run":
         return _run()
+    if args.command == "backfill":
+        return _backfill(args.from_block, args.to_block)
+    if args.command == "rebuild":
+        return _rebuild(args.db, args.topics, args.yes)
     return 2
 
 

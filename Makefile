@@ -1,9 +1,9 @@
-.PHONY: up down topics schema test test-integration reorg-demo probe aws-check \
+.PHONY: up down topics schema test test-integration reorg-demo rebuild probe aws-check \
 	aws-init aws-plan aws-up aws-down aws-deploy aws-ssm
 
 TF_MAIN := terraform -chdir=infra/aws/main
 MODE ?= demo
-TOPICS := base.usdc.transfers base.blocks demo.usdc.transfers demo.blocks
+ALL_TOPICS := base.usdc.transfers base.blocks demo.usdc.transfers demo.blocks
 KAFKA_TOPICS := docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092
 
 # Kafka + ClickHouse on 127.0.0.1 (data kept in named volumes; `make down` keeps them).
@@ -15,11 +15,11 @@ down:
 
 # Explicit topics: one partition each (the finalize gate relies on it), kept forever.
 topics:
-	@for t in $(TOPICS); do \
+	@for t in $(ALL_TOPICS); do \
 		$(KAFKA_TOPICS) --create --if-not-exists --topic $$t \
 			--partitions 1 --replication-factor 1 --config retention.ms=-1 >/dev/null; \
 	done
-	@for t in $(TOPICS); do \
+	@for t in $(ALL_TOPICS); do \
 		n=$$($(KAFKA_TOPICS) --describe --topic $$t | grep -c 'Partition: '); \
 		if [ "$$n" != 1 ]; then echo "$$t has $$n partitions, expected 1"; exit 1; fi; \
 		echo "$$t: 1 partition"; \
@@ -38,6 +38,13 @@ test-integration:
 # The correction path end to end on demo.* only (no HyperSync token). Exit 1 if wrong.
 reorg-demo:
 	uv run python -m usdc_stream.cli reorg-demo
+
+# Refill transfers and blocks of one database from its Kafka topics; events, watermark and
+# coverage stay. Both names are required: DB=demo TOPICS=demo, or DB=default TOPICS=base CONFIRM=yes.
+rebuild:
+	@test -n "$(DB)" && test -n "$(TOPICS)" || \
+		{ echo "usage: make rebuild DB=demo TOPICS=demo  (DB=default TOPICS=base CONFIRM=yes)" >&2; exit 2; }
+	uv run python -m usdc_stream.cli rebuild --db $(DB) --topics $(TOPICS)$(if $(CONFIRM), --yes)
 
 # Account-wide leftover check (read-only). Exit 1 if anything that costs money is still there.
 aws-check:

@@ -178,6 +178,18 @@ def test_watermark_and_coverage_roundtrip(store, block_base):
     assert not store.covered(b - 1, b + 5)
 
 
+def test_covered_joins_backfill_and_flow(store, block_base):
+    # backfill [b, b+100), flow from live_start to wm_finalized; the demo database has no flow
+    b = block_base
+    store.add_coverage(b, b + 100, "backfill")
+    store.set_watermark("finalized", b + 249)
+    store.set_watermark("live_start", b + 101)
+    assert not store.covered(b, b + 250)  # block b+100 is in neither
+    store.set_watermark("live_start", b + 100)
+    assert store.covered(b, b + 250)
+    assert not store.covered(b, b + 251)  # b+250 is not finalized yet
+
+
 def test_fetch_stats_roundtrip(ch, store, block_base):
     b = block_base
     store.add_fetch_stats("safe", b, b + 465, 445_488, 8108)

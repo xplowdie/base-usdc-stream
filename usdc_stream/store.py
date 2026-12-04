@@ -13,6 +13,17 @@ import clickhouse_connect
 
 from .model import StoredKey
 
+
+def is_covered(intervals: list[tuple[int, int]], a: int, b: int) -> bool:
+    """[a, b) lies inside the union of half-open `intervals`, with no gap."""
+    reached = a
+    for lo, hi in sorted(intervals):
+        if reached >= b or lo > reached:
+            break
+        reached = max(reached, hi)
+    return reached >= b
+
+
 DEMO_TABLES = ("transfers", "blocks", "events", "watermark", "coverage", "fetch_stats")
 
 
@@ -75,6 +86,19 @@ class Store:
         self._ch.insert("fetch_stats", [[kind, from_block, to_block_excl, wire_bytes, logs]],
                         column_names=["kind", "from_block", "to_block_excl", "wire_bytes", "logs"])
 
+    def command(self, sql: str) -> None:
+        self._ch.command(sql)
+
+    def truncate_transfers_and_blocks(self) -> None:
+        """For `make rebuild` only: the two tables it refills from Kafka; nothing else."""
+        for table in ("transfers", "blocks"):
+            self._ch.command(f"TRUNCATE TABLE {self.database}.{table}")
+
+    def final_counts(self) -> tuple[int, int]:
+        """(transfers, blocks) rows as FINAL shows them."""
+        return (self._rows("SELECT count() FROM transfers FINAL")[0][0],
+                self._rows("SELECT count() FROM blocks FINAL")[0][0])
+
     def reset_demo(self) -> None:
         """Empty the demo tables. Refuses every other database: the demo never touches real data."""
         if self.database != "demo":
@@ -104,15 +128,16 @@ class Store:
         )
 
     def covered(self, from_block: int, to_block: int) -> bool:
-        """[from_block, to_block) lies inside the union of recorded intervals, with no gap."""
-        rows = self._rows(
+        """[from_block, to_block) is covered with no gap by backfills and the live flow.
+
+        The flow covers [live_start, wm_finalized + 1); the backfills are rows of `coverage`.
+        """
+        intervals = self._rows(
             "SELECT from_block, to_block FROM coverage "
-            "WHERE to_block > {a:UInt64} AND from_block < {b:UInt64} ORDER BY from_block",
+            "WHERE to_block > {a:UInt64} AND from_block < {b:UInt64}",
             a=from_block, b=to_block,
         )
-        reached = from_block
-        for lo, hi in rows:
-            if reached >= to_block or lo > reached:
-                break
-            reached = max(reached, hi)
-        return reached >= to_block
+        live_start, finalized = self.get_watermark("live_start"), self.get_watermark("finalized")
+        if live_start is not None and finalized is not None:
+            intervals.append((live_start, finalized + 1))
+        return is_covered(intervals, from_block, to_block)

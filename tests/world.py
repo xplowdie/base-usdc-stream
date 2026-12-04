@@ -134,6 +134,7 @@ class FakeClickHouse:
     events: list[tuple] = field(default_factory=list)  # (kind, state, block_number)
     watermarks: dict[str, int] = field(default_factory=dict)
     fetch_stats: list[tuple] = field(default_factory=list)
+    coverage: list[tuple] = field(default_factory=list)  # (from_block, to_block_excl, source)
     hold: bool = False
     pending: list[tuple[str, list[dict]]] = field(default_factory=list)
 
@@ -189,6 +190,9 @@ class FakeStore:
     def add_fetch_stats(self, kind: str, from_block: int, to_block_excl: int,
                         wire_bytes: int, logs: int) -> None:
         self.ch.fetch_stats.append((kind, from_block, to_block_excl, wire_bytes, logs))
+
+    def add_coverage(self, from_block: int, to_block: int, source: str) -> None:
+        self.ch.coverage.append((from_block, to_block, source))
 
 
 class FakeProducer:

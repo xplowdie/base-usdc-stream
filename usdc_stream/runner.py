@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -31,7 +30,7 @@ from clickhouse_connect.driver.exceptions import ClickHouseError
 from .decode import decode_transfer
 from .heads import HeadState, in_quiet_window, next_heads
 from .hypersync import HyperSyncError
-from .messages import block_message, transfer_message
+from .messages import block_message, message_key, now_ms, transfer_message
 from .producer import ProduceError
 from .reorg import finalize_range
 from .rpc import RpcError
@@ -58,17 +57,10 @@ class CrossCheckError(Exception):
     """The RPC and HyperSync disagree on the hash of the finalized block."""
 
 
-def _now_ms() -> int:
-    return int(time.time() * 1000)
-
-
-def _key(m: dict) -> str:
-    return f"{m['block_number']}:{m.get('log_index', 0)}"
-
-
-def _send(producer, topic: str, msgs: list[dict]) -> None:
+def send(producer, topic: str, msgs: list[dict]) -> None:
+    """One acknowledged batch; nothing to send is not a call."""
     if msgs:
-        producer.send_batch(topic, msgs, key_fn=_key)
+        producer.send_batch(topic, msgs, key_fn=message_key)
 
 
 def _watermark(store, name: str, default: int) -> int:
@@ -113,11 +105,11 @@ def _ingest_safe(a: int, to: int, hs, producer, store, topics: Topics,
         if page.next_block <= a:
             log.warning("hypersync page [%d, %d) made no progress; next tick retries", a, to)
             return True
-        observed = _now_ms()
+        observed = now_ms()
         rows = [decode_transfer(raw) for raw in page.logs if raw.block_number < end]
         blocks = sorted({(r.block_number, r.block_hash) for r in rows})
-        _send(producer, topics.blocks, [block_message(n, h, "safe", observed) for n, h in blocks])
-        _send(producer, topics.transfers, [transfer_message(r, "safe", observed) for r in rows])
+        send(producer, topics.blocks, [block_message(n, h, "safe", observed) for n, h in blocks])
+        send(producer, topics.transfers, [transfer_message(r, "safe", observed) for r in rows])
         store.set_watermark("safe", end - 1)
         a = end
         if stop is not None and stop.is_set():
@@ -143,9 +135,9 @@ def _finalize(a: int, f: int, rpc, hs, producer, store, topics: Topics,
             return
         canonical = [decode_transfer(raw) for raw in page.logs if raw.block_number < end]
         blocks = {n: h for n, (h, _) in page.blocks.items() if a <= n < end}
-        result = finalize_range(store.stored_keys(a, end), canonical, blocks, _now_ms())
-        _send(producer, topics.blocks, result.block_msgs)
-        _send(producer, topics.transfers, result.transfer_msgs)
+        result = finalize_range(store.stored_keys(a, end), canonical, blocks, now_ms())
+        send(producer, topics.blocks, result.block_msgs)
+        send(producer, topics.transfers, result.transfer_msgs)
         store.set_watermark("finalized", end - 1)
         if result.deleted or result.orphaned_blocks:
             log.warning("reorg in [%d, %d): %d transfers deleted, orphaned blocks %s",

@@ -12,6 +12,7 @@ ReplacingMergeTree whatever order the messages arrive in:
 
 from __future__ import annotations
 
+import time
 from typing import Literal
 
 from .model import StoredKey, TransferRow
@@ -21,6 +22,16 @@ BlockState = Literal["safe", "orphaned", "finalized"]
 
 TRANSFER_VERSION = {"safe": 1, "deleted": 2, "finalized": 3}
 BLOCK_VERSION = {"safe": 1, "orphaned": 2, "finalized": 3}
+
+
+def now_ms() -> int:
+    """`observed_at`: Unix milliseconds."""
+    return int(time.time() * 1000)
+
+
+def message_key(m: dict) -> str:
+    """Kafka key: block and log index (0 for blocks); one partition keeps the order anyway."""
+    return f"{m['block_number']}:{m.get('log_index', 0)}"
 
 
 def transfer_message(row: TransferRow, state: TransferState, observed_at: int) -> dict:

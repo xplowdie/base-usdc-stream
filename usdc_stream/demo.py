@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .messages import block_message, transfer_message
+from .messages import block_message, message_key, now_ms, transfer_message
 from .model import TransferRow
 from .producer import Producer
 from .reorg import finalize_range
@@ -55,14 +55,6 @@ def _transfer(block: int, block_hash: str, log_index: int = 0) -> TransferRow:
     )
 
 
-def _key(m: dict) -> str:
-    return f"{m['block_number']}:{m.get('log_index', 0)}"
-
-
-def _now_ms() -> int:
-    return int(time.time() * 1000)
-
-
 def _wait(check: Callable[[], bool], what: str, timeout_s: float) -> None:
     deadline = time.monotonic() + timeout_s
     while not check():
@@ -85,8 +77,8 @@ def reorg_demo(
     store.reset_demo()
 
     safe = (
-        (TOPIC_BLOCKS, [block_message(n, HASH_A, "safe", _now_ms()) for n in BLOCKS]),
-        (TOPIC_TRANSFERS, [transfer_message(_transfer(n, HASH_A), "safe", _now_ms())
+        (TOPIC_BLOCKS, [block_message(n, HASH_A, "safe", now_ms()) for n in BLOCKS]),
+        (TOPIC_TRANSFERS, [transfer_message(_transfer(n, HASH_A), "safe", now_ms())
                            for n in BLOCKS]),
     )
     sent = _send(producer, safe)
@@ -99,7 +91,7 @@ def reorg_demo(
         store.stored_keys(BLOCKS[0], BLOCKS[-1] + 1),
         [_transfer(n, final_hash[n], log_index=1 if n == 2 else 0) for n in BLOCKS],
         final_hash,
-        _now_ms(),
+        now_ms(),
     )
     sent += _send(producer, ((TOPIC_BLOCKS, result.block_msgs),
                              (TOPIC_TRANSFERS, result.transfer_msgs)))
@@ -119,5 +111,5 @@ def reorg_demo(
 
 def _send(producer: Producer, batches) -> int:
     for topic, msgs in batches:
-        producer.send_batch(topic, msgs, key_fn=_key)
+        producer.send_batch(topic, msgs, key_fn=message_key)
     return sum(len(msgs) for _, msgs in batches)
