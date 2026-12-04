@@ -1,4 +1,4 @@
-.PHONY: up down topics schema test test-integration reorg-demo rebuild report probe aws-check \
+.PHONY: up down topics schema dashboard test test-integration reorg-demo rebuild report probe aws-check \
 	aws-init aws-plan aws-up aws-down aws-deploy aws-ssm
 
 TF_MAIN := terraform -chdir=infra/aws/main
@@ -28,6 +28,10 @@ topics:
 # Render clickhouse/schema.sql.in into clickhouse/init/ (default + demo).
 schema:
 	uv run python scripts/render_schema.py
+
+# Render grafana/dashboards/usdc.json from sql/queries/ and grafana/panels/.
+dashboard:
+	uv run python scripts/render_dashboard.py
 
 test:
 	uv run --extra aws pytest -m "not integration"

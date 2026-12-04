@@ -1,0 +1,9 @@
+# The dashboards come from files only (rendered by scripts/render_dashboard.py).
+apiVersion: 1
+providers:
+  - name: base-usdc-stream
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards

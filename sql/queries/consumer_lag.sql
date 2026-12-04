@@ -3,10 +3,10 @@
 SELECT
     table,
     topic,
-    partition,
+    if(stats = '', NULL, JSONExtractInt(stats, 'consumer_lag')) AS lag,
     if(stats = '', NULL, JSONExtractInt(stats, 'committed_offset')) AS committed,
     if(stats = '', NULL, JSONExtractInt(stats, 'hi_offset')) AS end_offset,
-    if(stats = '', NULL, JSONExtractInt(stats, 'consumer_lag')) AS lag,
+    partition,
     read_since_start,
     dateDiff('second', last_poll_time, now()) AS last_poll_s_ago
 FROM

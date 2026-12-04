@@ -1,0 +1,16 @@
+# ClickHouse as the read-only `grafana` user (clickhouse/users.d/grafana-user.xml).
+apiVersion: 1
+datasources:
+  - name: ClickHouse
+    uid: clickhouse
+    type: grafana-clickhouse-datasource
+    isDefault: true
+    editable: false
+    jsonData:
+      host: clickhouse
+      port: 9000
+      protocol: native
+      username: grafana
+      defaultDatabase: default
+    secureJsonData:
+      password: $CLICKHOUSE_PASSWORD

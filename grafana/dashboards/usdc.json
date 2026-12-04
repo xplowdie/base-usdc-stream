@@ -1,0 +1,350 @@
+{
+  "uid": "usdc-stream",
+  "title": "Base USDC stream",
+  "tags": [
+    "base",
+    "usdc",
+    "kafka",
+    "clickhouse"
+  ],
+  "timezone": "utc",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "refresh": "1m",
+  "editable": false,
+  "schemaVersion": 41,
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Net issuance, last 24 h held",
+      "description": "Net USDC issuance over the 24 h that end at the newest block held, not at now(): a stopped flow still reports its last day. A mint comes from the zero address, a burn goes to it. data_from is the first block held in the window: before a day of history is backfilled the sums cover less than 24 h. Raw units have 6 decimals; net_raw is signed (more can be burned).",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "-- Net USDC issuance over the 24 h that end at the newest block held, not at now(): a stopped\n-- flow still reports its last day. A mint comes from the zero address, a burn goes to it.\n-- data_from is the first block held in the window: before a day of history is backfilled the\n-- sums cover less than 24 h. Raw units have 6 decimals; net_raw is signed (more can be burned).\nWITH (SELECT max(block_time) FROM transfers FINAL WHERE is_deleted = 0) AS t_end\nSELECT\n    t_end - INTERVAL 24 HOUR AS from_time,\n    t_end AS to_time,\n    min(block_time) AS data_from,\n    countIf(kind = 'mint') AS mints,\n    countIf(kind = 'burn') AS burns,\n    sumIf(value, kind = 'mint') AS minted_raw,\n    sumIf(value, kind = 'burn') AS burned_raw,\n    toInt256(minted_raw) - toInt256(burned_raw) AS net_raw,\n    round(net_raw / 1e6, 2) AS net_usdc,\n    countIf(state = 'safe') AS not_final_yet\nFROM transfers FINAL\nWHERE is_deleted = 0 AND block_time > t_end - INTERVAL 24 HOUR AND block_time <= t_end"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^(net_usdc|mints|burns)$/",
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Corrections (reorgs)",
+      "description": "Corrections from the event log: transfers deleted by a reorg and blocks marked orphaned. A message sent twice counts once.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "-- Corrections from the event log: transfers deleted by a reorg and blocks marked orphaned.\n-- A message sent twice counts once.\nSELECT\n    uniqExactIf((block_number, log_index, block_hash), kind = 'transfer') AS deleted_transfers,\n    uniqExactIf((block_number, block_hash), kind = 'block') AS orphaned_blocks,\n    uniqExact(block_number) AS blocks_touched,\n    if(count() = 0, NULL, max(inserted_at)) AS last_at\nFROM events\nWHERE (kind = 'transfer' AND state = 'deleted') OR (kind = 'block' AND state = 'orphaned')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^(deleted_transfers|orphaned_blocks)$/",
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 3,
+      "type": "table",
+      "title": "Kafka consumer lag",
+      "description": "Kafka consumer lag of this database's ClickHouse consumers, per partition, from librdkafka statistics (clickhouse/config.d/kafka.xml reports them every 10 s; NULL before the first one).",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 14,
+        "y": 0,
+        "w": 10,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "-- Kafka consumer lag of this database's ClickHouse consumers, per partition, from librdkafka\n-- statistics (clickhouse/config.d/kafka.xml reports them every 10 s; NULL before the first one).\nSELECT\n    table,\n    topic,\n    if(stats = '', NULL, JSONExtractInt(stats, 'consumer_lag')) AS lag,\n    if(stats = '', NULL, JSONExtractInt(stats, 'committed_offset')) AS committed,\n    if(stats = '', NULL, JSONExtractInt(stats, 'hi_offset')) AS end_offset,\n    partition,\n    read_since_start,\n    dateDiff('second', last_poll_time, now()) AS last_poll_s_ago\nFROM\n(\n    SELECT\n        table,\n        assignments.topic AS topic,\n        assignments.partition_id AS partition,\n        JSONExtractRaw(rdkafka_stat, 'topics', topic, 'partitions', toString(partition)) AS stats,\n        num_messages_read AS read_since_start,\n        last_poll_time\n    FROM system.kafka_consumers\n    ARRAY JOIN assignments\n    WHERE database = currentDatabase()\n)\nORDER BY table, topic, partition"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "USDC transfers per 15 minutes",
+      "description": "USDC transfers per 15 minutes of block time (FINAL: one row per transfer, deletions dropped).",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "-- USDC transfers per 15 minutes of block time (FINAL: one row per transfer, deletions dropped).\nSELECT toStartOfFifteenMinutes(block_time) AS time, count() AS transfers\nFROM transfers FINAL\nWHERE $__timeFilter(block_time) AND is_deleted = 0\nGROUP BY time\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "lineWidth": 2
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Net issuance per 15 minutes (USDC)",
+      "description": "Net USDC issuance (mints - burns) per 15 minutes of block time, in USDC.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "-- Net USDC issuance (mints - burns) per 15 minutes of block time, in USDC.\nSELECT toStartOfFifteenMinutes(block_time) AS time,\n       (toInt256(sumIf(value, kind = 'mint')) - toInt256(sumIf(value, kind = 'burn'))) / 1e6\n           AS net_usdc\nFROM transfers FINAL\nWHERE $__timeFilter(block_time) AND is_deleted = 0\nGROUP BY time\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Block → ClickHouse latency (live flow)",
+      "description": "Block -> ClickHouse latency per state, for the live flow only: the backfill reads history days after the fact, so blocks below live_start would only measure its age. p50_s, p95_s, max_s: block time -> row in ClickHouse (waiting for safe or finalized, HyperSync, Kafka, the consumer); kafka_*:             ingester sends -> row in ClickHouse (Kafka and the consumer only). events has no block time, so it joins the row in transfers; a message sent twice counts once.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "-- Block -> ClickHouse latency per state, for the live flow only: the backfill reads history days\n-- after the fact, so blocks below live_start would only measure its age.\n--   p50_s, p95_s, max_s: block time -> row in ClickHouse (waiting for safe or finalized,\n--                        HyperSync, Kafka, the consumer);\n--   kafka_*:             ingester sends -> row in ClickHouse (Kafka and the consumer only).\n-- events has no block time, so it joins the row in transfers; a message sent twice counts once.\nWITH (SELECT block FROM watermark FINAL WHERE name = 'live_start') AS live_start\nSELECT\n    state,\n    count() AS rows,\n    round(quantileExact(0.5)(total_ms) / 1000, 1) AS p50_s,\n    round(quantileExact(0.95)(total_ms) / 1000, 1) AS p95_s,\n    round(max(total_ms) / 1000, 1) AS max_s,\n    round(quantileExact(0.5)(kafka_ms) / 1000, 2) AS kafka_p50_s,\n    round(quantileExact(0.95)(kafka_ms) / 1000, 2) AS kafka_p95_s\nFROM\n(\n    SELECT\n        e.state AS state,\n        toUnixTimestamp64Milli(e.first_in) - toInt64(toUnixTimestamp(t.block_time)) * 1000 AS total_ms,\n        toUnixTimestamp64Milli(e.first_in) - toUnixTimestamp64Milli(e.first_sent) AS kafka_ms\n    FROM\n    (\n        SELECT state, block_number, log_index,\n               min(inserted_at) AS first_in, min(observed_at) AS first_sent\n        FROM events\n        WHERE kind = 'transfer' AND state IN ('safe', 'finalized') AND block_number >= live_start\n        GROUP BY state, block_number, log_index\n    ) AS e\n    INNER JOIN\n    (\n        SELECT block_number, log_index, block_time\n        FROM transfers FINAL\n        WHERE block_number >= live_start AND is_deleted = 0\n    ) AS t USING (block_number, log_index)\n)\nGROUP BY state\nORDER BY state DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "HyperSync MB downloaded per hour",
+      "description": "HyperSync bytes received on the wire (gzip) per hour, by page kind: safe, finalized, backfill.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "-- HyperSync bytes received on the wire (gzip) per hour, by page kind: safe, finalized, backfill.\nSELECT toStartOfHour(ts) AS time, kind, round(sum(wire_bytes) / 1e6, 2) AS mb\nFROM fetch_stats\nWHERE $__timeFilter(ts)\nGROUP BY time, kind\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Largest transfers, last 24 h held",
+      "description": "The ten largest transfers (mints and burns included) in the same 24 h as net_issuance_24h.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "-- The ten largest transfers (mints and burns included) in the same 24 h as net_issuance_24h.\nWITH (SELECT max(block_time) FROM transfers FINAL WHERE is_deleted = 0) AS t_end\nSELECT block_time, block_number, kind, round(value / 1e6, 2) AS usdc, from_addr, to_addr, state,\n       tx_hash\nFROM transfers FINAL\nWHERE is_deleted = 0 AND block_time > t_end - INTERVAL 24 HOUR AND block_time <= t_end\nORDER BY value DESC, block_number, log_index\nLIMIT 10"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    }
+  ]
+}

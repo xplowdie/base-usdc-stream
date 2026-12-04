@@ -1,0 +1,27 @@
+<!-- The user Grafana queries as. Any Grafana viewer can send any SQL through a data source, so
+     this user may only read: readonly 2 allows SELECT and SET (the plugin sets query settings),
+     never INSERT, ALTER, TRUNCATE or DROP. Same password as `default` (one secret in .env):
+     Grafana keeps it encrypted and shows it to no one; what this file limits is the SQL. -->
+<clickhouse>
+    <profiles>
+        <grafana>
+            <readonly>2</readonly>
+            <max_execution_time>30</max_execution_time>
+            <max_memory_usage>536870912</max_memory_usage>
+        </grafana>
+    </profiles>
+    <users>
+        <grafana>
+            <password from_env="CLICKHOUSE_PASSWORD"/>
+            <profile>grafana</profile>
+            <quota>default</quota>
+            <networks>
+                <ip>::1</ip>
+                <ip>127.0.0.1</ip>
+                <ip>10.0.0.0/8</ip>
+                <ip>172.16.0.0/12</ip>
+                <ip>192.168.0.0/16</ip>
+            </networks>
+        </grafana>
+    </users>
+</clickhouse>
