@@ -1,0 +1,55 @@
+# Unit tests on every push; integration tests and the reorg demo against real Kafka + ClickHouse.
+# Integration tests fail, never skip, when a service is missing. No HyperSync token is needed.
+name: ci
+
+on:
+  push:
+    branches: [main, build]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  UV_FROZEN: "1"   # uv.lock is the truth; never re-resolve in CI
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          version: "0.9.18"
+          python-version: "3.12"
+      - run: uv run ruff check .
+      - run: uv run --extra aws pytest -m "not integration"
+
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      HYPERSYNC_TOKEN: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          version: "0.9.18"
+          python-version: "3.12"
+      - name: ClickHouse password for this run only
+        run: |
+          p="$(openssl rand -hex 24)"
+          echo "::add-mask::$p"
+          echo "CLICKHOUSE_PASSWORD=$p" >> "$GITHUB_ENV"
+      - run: docker compose up -d --wait kafka clickhouse
+      - run: make topics
+      - run: uv run pytest -m integration
+      - run: make reorg-demo
+      - name: Service logs
+        if: failure()
+        run: docker compose logs --tail 200

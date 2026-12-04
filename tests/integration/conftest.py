@@ -54,9 +54,19 @@ def message_key(m: dict) -> str:
 
 
 @pytest.fixture(scope="session")
-def send() -> Callable[[str, list[dict]], None]:
-    producer = Producer(SETTINGS.kafka_bootstrap)
+def producer() -> Producer:
+    return Producer(SETTINGS.kafka_bootstrap)
+
+
+@pytest.fixture(scope="session")
+def send(producer) -> Callable[[str, list[dict]], None]:
     return lambda topic, msgs: producer.send_batch(topic, msgs, key_fn=message_key)
+
+
+def default_counts(ch) -> dict[str, int]:
+    """Row counts in the `default` database, which no integration test may touch."""
+    return {t: scalar(ch, f"SELECT count() FROM default.{t}")
+            for t in ("transfers", "blocks", "events", "watermark", "coverage")}
 
 
 @pytest.fixture(scope="session", autouse=True)

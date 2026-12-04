@@ -8,17 +8,22 @@ from usdc_stream.messages import block_message, transfer_message
 from usdc_stream.model import StoredKey, TransferRow
 from usdc_stream.producer import ProduceError, Producer
 
-from .conftest import FLUSH_MS, TOPIC_BLOCKS, TOPIC_TRANSFERS, scalar, wait_until
+from .conftest import (
+    FLUSH_MS,
+    TOPIC_BLOCKS,
+    TOPIC_TRANSFERS,
+    default_counts,
+    scalar,
+    wait_until,
+)
 
 pytestmark = pytest.mark.integration
 
-DEFAULT_TABLES = ("transfers", "blocks", "events", "watermark", "coverage")
-
 
 @pytest.fixture(scope="module", autouse=True)
-def default_counts(ch):
+def default_before(ch):
     """Row counts in `default` before this module runs; checked by test_default_untouched."""
-    return {t: scalar(ch, f"SELECT count() FROM default.{t}") for t in DEFAULT_TABLES}
+    return default_counts(ch)
 
 
 def row(block: int, idx: int = 0, value: int = 1, block_hash: str = "0xaa") -> TransferRow:
@@ -180,7 +185,6 @@ def test_producer_raises_without_ack():
                             key_fn=lambda m: str(m["block_number"]))
 
 
-def test_default_untouched(ch, default_counts):
+def test_default_untouched(ch, default_before):
     """Runs last in this module: the suite wrote only to `demo`."""
-    after = {t: scalar(ch, f"SELECT count() FROM default.{t}") for t in DEFAULT_TABLES}
-    assert after == default_counts
+    assert default_counts(ch) == default_before

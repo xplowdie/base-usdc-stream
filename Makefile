@@ -1,4 +1,4 @@
-.PHONY: up down topics schema test test-integration probe aws-check
+.PHONY: up down topics schema test test-integration reorg-demo probe aws-check
 
 TOPICS := base.usdc.transfers base.blocks demo.usdc.transfers demo.blocks
 KAFKA_TOPICS := docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092
@@ -31,6 +31,10 @@ test:
 
 test-integration:
 	uv run pytest -m integration
+
+# The correction path end to end on demo.* only (no HyperSync token). Exit 1 if wrong.
+reorg-demo:
+	uv run python -m usdc_stream.cli reorg-demo
 
 # Account-wide leftover check (read-only). Exit 1 if anything that costs money is still there.
 aws-check:

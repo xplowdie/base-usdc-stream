@@ -13,9 +13,12 @@ import clickhouse_connect
 
 from .model import StoredKey
 
+DEMO_TABLES = ("transfers", "blocks", "events", "watermark", "coverage")
+
 
 class Store:
     def __init__(self, url: str, database: str, password: str = "") -> None:
+        self.database = database
         u = urlsplit(url)
         self._ch = clickhouse_connect.get_client(
             host=u.hostname,
@@ -65,6 +68,34 @@ class Store:
     def add_coverage(self, from_block: int, to_block: int, source: str) -> None:
         self._ch.insert("coverage", [[from_block, to_block, source]],
                         column_names=["from_block", "to_block", "source"])
+
+    def reset_demo(self) -> None:
+        """Empty the demo tables. Refuses every other database: the demo never touches real data."""
+        if self.database != "demo":
+            raise ValueError(f"reset_demo runs only on the demo database, not {self.database!r}")
+        for table in DEMO_TABLES:
+            self._ch.command(f"TRUNCATE TABLE demo.{table}")
+
+    def events_count(self) -> int:
+        return self._rows("SELECT count() FROM events")[0][0]
+
+    def transfer_rows(self, from_block: int, to_block_excl: int) -> list[tuple]:
+        """(block_number, log_index, block_hash, state, version) as FINAL shows them."""
+        return self._rows(
+            "SELECT block_number, log_index, block_hash, state, version FROM transfers FINAL "
+            "WHERE block_number >= {a:UInt64} AND block_number < {b:UInt64} AND is_deleted = 0 "
+            "ORDER BY block_number, log_index",
+            a=from_block, b=to_block_excl,
+        )
+
+    def block_rows(self, from_block: int, to_block_excl: int) -> list[tuple]:
+        """(block_number, block_hash, status, version) as FINAL shows them."""
+        return self._rows(
+            "SELECT block_number, block_hash, status, version FROM blocks FINAL "
+            "WHERE block_number >= {a:UInt64} AND block_number < {b:UInt64} "
+            "ORDER BY block_number, block_hash",
+            a=from_block, b=to_block_excl,
+        )
 
     def covered(self, from_block: int, to_block: int) -> bool:
         """[from_block, to_block) lies inside the union of recorded intervals, with no gap."""
