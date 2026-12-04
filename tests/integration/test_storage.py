@@ -1,4 +1,4 @@
-"""Kafka → ClickHouse storage, end to end, on the `demo` database only (Task 3a)."""
+"""Kafka → ClickHouse storage, end to end, on the `demo` database only."""
 
 from __future__ import annotations
 
@@ -62,6 +62,26 @@ def test_replacing_semantics(ch, send, block_base):
         parameters={"b": b},
     ).result_rows
     assert got == [(3, "0xbb")]
+
+
+def test_resent_finalized_row_replaces_the_earlier_one(ch, send, block_base):
+    # the repair path for a wrong finalized row: same key, same version 3, sent again later;
+    # with equal versions FINAL keeps the row inserted last
+    b = block_base
+    send(TOPIC_TRANSFERS, [transfer_message(row(b, value=1), "finalized", 3)])
+    wait_until(lambda: events_in(ch, b, b) == 1, FLUSH_MS / 1000 + 10)
+    send(TOPIC_TRANSFERS, [transfer_message(row(b, value=7, block_hash="0xbb"), "finalized", 3)])
+    wait_until(lambda: events_in(ch, b, b) == 2, FLUSH_MS / 1000 + 10)
+    got = ch.query(
+        "SELECT toString(value), block_hash FROM transfers FINAL WHERE block_number = {b:UInt64}",
+        parameters={"b": b},
+    ).result_rows
+    assert got == [("7", "0xbb")]
+    ch.command("OPTIMIZE TABLE transfers FINAL")  # the same after a merge, not only at read time
+    assert ch.query(
+        "SELECT toString(value) FROM transfers WHERE block_number = {b:UInt64}",
+        parameters={"b": b},
+    ).result_rows == [("7",)]
 
 
 def test_uint256_through_kafka(ch, send, block_base):
