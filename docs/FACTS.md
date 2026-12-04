@@ -67,9 +67,22 @@ Measured or checked values the code and README rely on. Each line says when and 
 | Stop | SIGTERM → "stopped after a finished tick" in under 1 s | 2026-12-04 |
 | Errors | 0 warnings: no 429, no failed tick | 2026-12-04 |
 
+## Backfill (measured by `usdc-stream backfill`)
+
+`usdc-stream backfill --from-block 65840272`, 2026-12-04 14:09:31–14:23:42 UTC, up to `live_start` = 66000272 (160,000 blocks ≈ 9 hours of chain), `MAX_MBPS=0`.
+
+| Fact | Value | Checked |
+|---|---|---|
+| Rows | 2,266,213 transfers (3,224 mints, 2,755 burns), 14.2 per block; 152,312 blocks with transfers; all `finalized` in ClickHouse, equal to the count sent | 2026-12-04 |
+| Duration and rate | 851 s, 2,664 rows/s; 194 HyperSync pages (~11,700 transfers and ~825 blocks per page, ~4.4 s per page with the 3 s pause) | 2026-12-04 |
+| Traffic (`fetch_stats`, `kind = 'backfill'`) | 134.4 MB on the wire, 1.26 Mbit/s on average, 1.59 Mbit/s in the busiest minute | 2026-12-04 |
+| Kafka → ClickHouse during the backfill | p50 0.96 s, p99 1.48 s, max 1.53 s: ClickHouse kept up | 2026-12-04 |
+| Coverage | backfill [65840272, 66000272) + live flow [66000272, 66004995) = continuous; `covered(65840272, wm_finalized + 1)` true, one block more false | 2026-12-04 |
+| Memory and disk afterwards | ClickHouse 401 MiB of 2 GiB, Kafka 583 MiB of 1 GiB; volumes: Kafka 1.45 GB, ClickHouse 0.97 GB | 2026-12-04 |
+
 ## Choices made from these facts
 
 | Choice | Value | Why |
 |---|---|---|
 | `MAX_MBPS` on the build machine | `0` (no extra cap) | pacing already caps HyperSync: ≤ ~450 KB per page every 3 s ≈ 1.2 Mbit/s; the live flow measured 0.05 Mbit/s on average, 0.31 Mbit/s in its busiest minute |
-| Backfill size | 2–5 million rows ≈ 9–23 hours of history; ~30–50 million ≈ 6–9 days | ~5.3 million USDC transfers per day on Base (30 minutes of the live flow; one probe page had said 7.5 million) |
+| Backfill size | 2–5 million rows ≈ 9–23 hours of history; ~30–50 million ≈ 6–9 days, which would take ~3–5 hours at 2,664 rows/s and ~2–3 GB of traffic | ~5.3 million USDC transfers per day on Base (30 minutes of the live flow; one probe page had said 7.5 million); the measured backfill ran at 2,664 rows/s |
