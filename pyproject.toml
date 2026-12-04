@@ -7,7 +7,7 @@ dependencies = []
 
 [project.optional-dependencies]
 aws = [
-  "boto3==1.44.7",
+  "boto3[crt]==1.44.7",  # crt: needed for credentials from `aws login`
 ]
 
 [dependency-groups]
