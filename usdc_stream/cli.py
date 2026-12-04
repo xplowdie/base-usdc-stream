@@ -47,6 +47,11 @@ def _reorg_demo() -> int:
     return 0 if ok else 1
 
 
+def _setup_logging() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines carry request URLs
+
+
 def _run() -> int:
     """The live flow into the `default` database and the base.* topics, until SIGTERM/SIGINT."""
     s = get_settings()
@@ -54,7 +59,7 @@ def _run() -> int:
     if not token:
         print("HYPERSYNC_TOKEN is empty: put it in .env (chmod 600)", file=sys.stderr)
         return 2
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    _setup_logging()
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
