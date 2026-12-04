@@ -13,7 +13,7 @@ import clickhouse_connect
 
 from .model import StoredKey
 
-DEMO_TABLES = ("transfers", "blocks", "events", "watermark", "coverage")
+DEMO_TABLES = ("transfers", "blocks", "events", "watermark", "coverage", "fetch_stats")
 
 
 class Store:
@@ -68,6 +68,12 @@ class Store:
     def add_coverage(self, from_block: int, to_block: int, source: str) -> None:
         self._ch.insert("coverage", [[from_block, to_block, source]],
                         column_names=["from_block", "to_block", "source"])
+
+    def add_fetch_stats(self, kind: str, from_block: int, to_block_excl: int,
+                        wire_bytes: int, logs: int) -> None:
+        """One HyperSync page: wire bytes and logs received for [from_block, to_block_excl)."""
+        self._ch.insert("fetch_stats", [[kind, from_block, to_block_excl, wire_bytes, logs]],
+                        column_names=["kind", "from_block", "to_block_excl", "wire_bytes", "logs"])
 
     def reset_demo(self) -> None:
         """Empty the demo tables. Refuses every other database: the demo never touches real data."""

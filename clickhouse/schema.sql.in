@@ -71,6 +71,19 @@ CREATE TABLE IF NOT EXISTS {{DB}}.coverage
 ENGINE = MergeTree
 ORDER BY from_block;
 
+-- fetch_stats: HyperSync traffic per page, written directly (telemetry, not data, so not via Kafka)
+CREATE TABLE IF NOT EXISTS {{DB}}.fetch_stats
+(
+    ts            DateTime64(3, 'UTC') DEFAULT now64(3),
+    kind          LowCardinality(String),
+    from_block    UInt64,
+    to_block_excl UInt64,
+    wire_bytes    UInt64,
+    logs          UInt32
+)
+ENGINE = MergeTree
+ORDER BY ts;
+
 -- Kafka consumers: value arrives as a decimal string, toUInt256 keeps it exact
 CREATE TABLE IF NOT EXISTS {{DB}}.kafka_transfers
 (

@@ -1,4 +1,4 @@
-"""Command line: `python -m usdc_stream.cli reorg-demo`; later tasks add run, backfill, report.
+"""Command line: `python -m usdc_stream.cli reorg-demo | run`; later tasks add backfill, report.
 
 Exit code 0 only when the command did what it claims (the demo checks its own result), so CI
 can run it as a test.
@@ -7,10 +7,18 @@ can run it as a test.
 from __future__ import annotations
 
 import argparse
+import logging
+import signal
+import sys
+import threading
+from datetime import UTC, datetime
 
 from .config import get_settings
 from .demo import EXPECTED, Snapshot, reorg_demo
+from .hypersync import HyperSync
 from .producer import Producer
+from .rpc import Rpc
+from .runner import LIVE, RunConfig, run, tick
 from .store import Store
 
 
@@ -39,13 +47,38 @@ def _reorg_demo() -> int:
     return 0 if ok else 1
 
 
+def _run() -> int:
+    """The live flow into the `default` database and the base.* topics, until SIGTERM/SIGINT."""
+    s = get_settings()
+    token = s.hypersync_token.get_secret_value()
+    if not token:
+        print("HYPERSYNC_TOKEN is empty: put it in .env (chmod 600)", file=sys.stderr)
+        return 2
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+    rpc = Rpc(s.rpc_url)
+    hs = HyperSync(s.hypersync_url, token, max_mbps=s.max_mbps)
+    producer = Producer(s.kafka_bootstrap)
+    store = Store(s.clickhouse_url, "default", password=s.clickhouse_password.get_secret_value())
+    cfg = RunConfig(topics=LIVE, quiet_window=s.quiet_window or None)
+    run(lambda state: tick(state, rpc, hs, producer, store, datetime.now(UTC), cfg, stop),
+        stop, s.poll_seconds)
+    logging.info("stopped after a finished tick")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="usdc-stream")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("reorg-demo", help="safe → reorg → finalized, end to end on demo.* only")
+    sub.add_parser("run", help="the live flow: HyperSync → Kafka base.* → ClickHouse default")
     args = parser.parse_args(argv)
     if args.command == "reorg-demo":
         return _reorg_demo()
+    if args.command == "run":
+        return _run()
     return 2
 
 

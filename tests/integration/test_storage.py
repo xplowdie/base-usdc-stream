@@ -178,6 +178,16 @@ def test_watermark_and_coverage_roundtrip(store, block_base):
     assert not store.covered(b - 1, b + 5)
 
 
+def test_fetch_stats_roundtrip(ch, store, block_base):
+    b = block_base
+    store.add_fetch_stats("safe", b, b + 465, 445_488, 8108)
+    rows = ch.query(
+        "SELECT kind, from_block, to_block_excl, wire_bytes, logs, ts > now64(3) - 60 "
+        "FROM fetch_stats WHERE from_block = {b:UInt64}", parameters={"b": b},
+    ).result_rows
+    assert rows == [("safe", b, b + 465, 445_488, 8108, True)]
+
+
 def test_producer_raises_without_ack():
     producer = Producer("127.0.0.1:1", timeout_s=2)
     with pytest.raises(ProduceError):

@@ -31,3 +31,20 @@ def test_unknown_env_file_keys_are_ignored(tmp_path):
 def test_get_settings_is_cached():
     get_settings.cache_clear()
     assert get_settings() is get_settings()
+
+
+def test_run_settings(monkeypatch):
+    for name in ("HYPERSYNC_TOKEN", "HYPERSYNC_URL", "RPC_URL", "MAX_MBPS", "QUIET_WINDOW",
+                 "POLL_SECONDS"):
+        monkeypatch.delenv(name, raising=False)
+    s = Settings(_env_file=None)
+    assert (s.hypersync_url, s.rpc_url) == ("https://8453.hypersync.xyz/query",
+                                            "https://mainnet.base.org")
+    assert (s.max_mbps, s.quiet_window, s.poll_seconds) == (0.0, "", 10.0)
+    assert s.hypersync_token.get_secret_value() == ""
+
+    monkeypatch.setenv("HYPERSYNC_TOKEN", "hs-secret-token")
+    monkeypatch.setenv("MAX_MBPS", "2.5")
+    s = Settings(_env_file=None)
+    assert (s.max_mbps, s.hypersync_token.get_secret_value()) == (2.5, "hs-secret-token")
+    assert "hs-secret-token" not in repr(s)
