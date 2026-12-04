@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 
 from usdc_stream.messages import block_message, transfer_message
-from usdc_stream.model import TransferRow
+from usdc_stream.model import StoredKey, TransferRow
+from usdc_stream.producer import ProduceError, Producer
 
 from .conftest import FLUSH_MS, TOPIC_BLOCKS, TOPIC_TRANSFERS, scalar, wait_until
 
@@ -120,6 +121,63 @@ def test_new_consumer_group_reads_from_start(ch, send, block_base):
         for name, kind in ((f"{probe}_mv", "VIEW"), (f"{probe}_kafka", "TABLE"),
                            (f"{probe}_sink", "TABLE")):
             ch.command(f"DROP {kind} IF EXISTS {name}")
+
+
+def test_stored_keys_half_open_and_without_deleted(ch, send, store, block_base):
+    b = block_base
+    send(TOPIC_TRANSFERS, [transfer_message(row(b, idx=1), "safe", 1),
+                           transfer_message(row(b, idx=0), "safe", 1),
+                           transfer_message(row(b + 1), "safe", 1),
+                           transfer_message(row(b + 2), "safe", 1),
+                           transfer_message(row(b + 2), "deleted", 2),
+                           transfer_message(row(b + 3), "safe", 1)])
+    wait_until(lambda: events_in(ch, b, b + 3) == 6, FLUSH_MS / 1000 + 10)
+    assert store.stored_keys(b, b + 3) == [
+        StoredKey(b, 0, "0xaa"), StoredKey(b, 1, "0xaa"), StoredKey(b + 1, 0, "0xaa"),
+    ]
+
+
+def test_finalize_gate_and_safe_rows_below(ch, send, store, block_base):
+    """block_base is the highest block in `demo` so far, so nothing safe lies above b + 1."""
+    b = block_base
+    before = store.safe_rows_below(b + 2)
+    send(TOPIC_TRANSFERS, [transfer_message(row(b), "safe", 1),
+                           transfer_message(row(b + 1), "safe", 1)])
+    wait_until(lambda: events_in(ch, b, b + 1) == 2, FLUSH_MS / 1000 + 10)
+    assert store.safe_transfer_seen_above(b) is True
+    assert store.safe_transfer_seen_above(b + 1) is False
+    assert store.safe_rows_below(b + 2) - before == 2
+
+    send(TOPIC_TRANSFERS, [transfer_message(row(b), "finalized", 3)])
+    wait_until(lambda: events_in(ch, b, b) == 2, FLUSH_MS / 1000 + 10)
+    assert store.safe_rows_below(b + 2) - before == 1
+
+
+def test_watermark_and_coverage_roundtrip(store, block_base):
+    b = block_base
+    name = f"test_{b}"
+    assert store.get_watermark(name) is None
+    store.set_watermark(name, 5)
+    store.set_watermark(name, 7)
+    assert store.get_watermark(name) == 7
+
+    store.add_coverage(b, b + 10, "backfill")
+    store.add_coverage(b + 10, b + 20, "live")
+    store.add_coverage(b + 30, b + 40, "backfill")
+    assert store.covered(b, b + 20)
+    assert store.covered(b + 5, b + 15)
+    assert store.covered(b + 30, b + 40)
+    assert store.covered(b + 3, b + 3)  # empty interval
+    assert not store.covered(b, b + 21)
+    assert not store.covered(b + 15, b + 35)
+    assert not store.covered(b - 1, b + 5)
+
+
+def test_producer_raises_without_ack():
+    producer = Producer("127.0.0.1:1", timeout_s=2)
+    with pytest.raises(ProduceError):
+        producer.send_batch(TOPIC_TRANSFERS, [{"block_number": 1}],
+                            key_fn=lambda m: str(m["block_number"]))
 
 
 def test_default_untouched(ch, default_counts):

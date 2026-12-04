@@ -1,22 +1,26 @@
 """Integration fixtures: the compose services on 127.0.0.1, the `demo` database and `demo.*` topics.
 
+Settings (URLs, ClickHouse password) come from the environment and .env, like the app.
 The tests fail, never skip, when Kafka or ClickHouse is missing (`make up && make topics` first).
 """
 
 from __future__ import annotations
 
 import itertools
-import os
 import time
 from collections.abc import Callable
+from urllib.parse import urlsplit
 
 import clickhouse_connect
 import pytest
-from confluent_kafka import Producer
 
-CLICKHOUSE_HOST = os.environ.get("CLICKHOUSE_HOST", "127.0.0.1")
-CLICKHOUSE_PASSWORD = os.environ.get("CLICKHOUSE_PASSWORD", "")  # from .env via `make`
-KAFKA_BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP", "127.0.0.1:9092")
+from usdc_stream.config import get_settings
+from usdc_stream.producer import Producer
+from usdc_stream.store import Store
+
+SETTINGS = get_settings()
+CLICKHOUSE_HOST = urlsplit(SETTINGS.clickhouse_url).hostname
+CLICKHOUSE_PORT = urlsplit(SETTINGS.clickhouse_url).port or 8123
 DB = "demo"
 TOPIC_TRANSFERS = "demo.usdc.transfers"
 TOPIC_BLOCKS = "demo.blocks"
@@ -28,8 +32,15 @@ _blocks = itertools.count(int(time.time()) * 1000)
 @pytest.fixture(scope="session")
 def ch():
     return clickhouse_connect.get_client(
-        host=CLICKHOUSE_HOST, port=8123, database=DB, password=CLICKHOUSE_PASSWORD
+        host=CLICKHOUSE_HOST, port=CLICKHOUSE_PORT, database=DB,
+        password=SETTINGS.clickhouse_password.get_secret_value(),
     )
+
+
+@pytest.fixture(scope="session")
+def store() -> Store:
+    return Store(SETTINGS.clickhouse_url, DB,
+                 password=SETTINGS.clickhouse_password.get_secret_value())
 
 
 @pytest.fixture
@@ -38,26 +49,14 @@ def block_base() -> int:
     return next(_blocks) * 100
 
 
+def message_key(m: dict) -> str:
+    return f"{m['block_number']}:{m.get('log_index', 0)}"
+
+
 @pytest.fixture(scope="session")
 def send() -> Callable[[str, list[dict]], None]:
-    import json
-
-    producer = Producer(
-        {"bootstrap.servers": KAFKA_BOOTSTRAP, "acks": "all", "compression.type": "lz4"}
-    )
-
-    def _send(topic: str, msgs: list[dict]) -> None:
-        failed = []
-        for m in msgs:
-            producer.produce(
-                topic,
-                json.dumps(m).encode(),
-                key=f"{m['block_number']}:{m.get('log_index', 0)}".encode(),
-                on_delivery=lambda err, _msg: failed.append(err) if err else None,
-            )
-        assert producer.flush(10) == 0 and not failed, failed
-
-    return _send
+    producer = Producer(SETTINGS.kafka_bootstrap)
+    return lambda topic, msgs: producer.send_batch(topic, msgs, key_fn=message_key)
 
 
 @pytest.fixture(scope="session", autouse=True)

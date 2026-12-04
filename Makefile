@@ -30,7 +30,7 @@ test:
 	uv run --extra aws pytest -m "not integration"
 
 test-integration:
-	uv run --env-file .env pytest -m integration
+	uv run pytest -m integration
 
 # Account-wide leftover check (read-only). Exit 1 if anything that costs money is still there.
 aws-check:

@@ -6,12 +6,13 @@ import clickhouse_connect
 import pytest
 from clickhouse_connect.driver.exceptions import DatabaseError
 
-from .conftest import CLICKHOUSE_HOST
+from .conftest import CLICKHOUSE_HOST, CLICKHOUSE_PORT
 
 pytestmark = pytest.mark.integration
 
 
 def test_default_user_without_password_is_refused():
     with pytest.raises(DatabaseError, match="Authentication failed|516"):
-        clickhouse_connect.get_client(host=CLICKHOUSE_HOST, port=8123, username="default",
-                                      password="")
+        clickhouse_connect.get_client(
+            host=CLICKHOUSE_HOST, port=CLICKHOUSE_PORT, username="default", password=""
+        )

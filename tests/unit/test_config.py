@@ -1,0 +1,33 @@
+"""Settings come from the environment and .env; secrets never show in repr."""
+
+from usdc_stream.config import Settings, get_settings
+
+NAMES = ("KAFKA_BOOTSTRAP", "CLICKHOUSE_URL", "CLICKHOUSE_PASSWORD")
+
+
+def test_defaults_without_env(monkeypatch):
+    for name in NAMES:
+        monkeypatch.delenv(name, raising=False)
+    s = Settings(_env_file=None)
+    assert (s.kafka_bootstrap, s.clickhouse_url) == ("127.0.0.1:9092", "http://127.0.0.1:8123")
+    assert s.clickhouse_password.get_secret_value() == ""
+
+
+def test_env_overrides_and_password_hidden(monkeypatch):
+    monkeypatch.setenv("CLICKHOUSE_URL", "http://ch:8123")
+    monkeypatch.setenv("CLICKHOUSE_PASSWORD", "s3cret-value")
+    s = Settings(_env_file=None)
+    assert s.clickhouse_url == "http://ch:8123"
+    assert s.clickhouse_password.get_secret_value() == "s3cret-value"
+    assert "s3cret-value" not in repr(s)
+
+
+def test_unknown_env_file_keys_are_ignored(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("KAFKA_BOOTSTRAP=k:1\nHYPERSYNC_URL=https://x\nQUIET_WINDOW=\n")
+    assert Settings(_env_file=env).kafka_bootstrap == "k:1"
+
+
+def test_get_settings_is_cached():
+    get_settings.cache_clear()
+    assert get_settings() is get_settings()

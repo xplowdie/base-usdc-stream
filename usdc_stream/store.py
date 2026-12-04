@@ -1,0 +1,81 @@
+"""ClickHouse reads and small writes for the ingester: stored keys, the finalize gate,
+watermarks and coverage.
+
+Invariants: reads from transfers use FINAL (the highest version per key wins); every block
+interval is half-open [from, to); the database is always given, never defaulted.
+"""
+
+from __future__ import annotations
+
+from urllib.parse import urlsplit
+
+import clickhouse_connect
+
+from .model import StoredKey
+
+
+class Store:
+    def __init__(self, url: str, database: str, password: str = "") -> None:
+        u = urlsplit(url)
+        self._ch = clickhouse_connect.get_client(
+            host=u.hostname,
+            port=u.port or (8443 if u.scheme == "https" else 8123),
+            interface=u.scheme or "http",
+            username=u.username or "default",
+            password=password,
+            database=database,
+        )
+
+    def _rows(self, sql: str, **params) -> list[tuple]:
+        return self._ch.query(sql, parameters=params).result_rows
+
+    def stored_keys(self, from_block: int, to_block_excl: int) -> list[StoredKey]:
+        rows = self._rows(
+            "SELECT block_number, log_index, block_hash FROM transfers FINAL "
+            "WHERE block_number >= {a:UInt64} AND block_number < {b:UInt64} AND is_deleted = 0 "
+            "ORDER BY block_number, log_index",
+            a=from_block, b=to_block_excl,
+        )
+        return [StoredKey(*r) for r in rows]
+
+    def safe_transfer_seen_above(self, block: int) -> bool:
+        """The finalize gate: a safe transfer above `block` reached ClickHouse through Kafka."""
+        rows = self._rows(
+            "SELECT 1 FROM events WHERE kind = 'transfer' AND state = 'safe' "
+            "AND block_number > {b:UInt64} LIMIT 1",
+            b=block,
+        )
+        return bool(rows)
+
+    def get_watermark(self, name: str) -> int | None:
+        rows = self._rows("SELECT block FROM watermark FINAL WHERE name = {n:String}", n=name)
+        return rows[0][0] if rows else None
+
+    def set_watermark(self, name: str, block: int) -> None:
+        self._ch.insert("watermark", [[name, block]], column_names=["name", "block"])
+
+    def safe_rows_below(self, block: int) -> int:
+        """Transfers still `safe` below `block`; below the finalized watermark this must be 0."""
+        return self._rows(
+            "SELECT count() FROM transfers FINAL "
+            "WHERE block_number < {b:UInt64} AND state = 'safe'",
+            b=block,
+        )[0][0]
+
+    def add_coverage(self, from_block: int, to_block: int, source: str) -> None:
+        self._ch.insert("coverage", [[from_block, to_block, source]],
+                        column_names=["from_block", "to_block", "source"])
+
+    def covered(self, from_block: int, to_block: int) -> bool:
+        """[from_block, to_block) lies inside the union of recorded intervals, with no gap."""
+        rows = self._rows(
+            "SELECT from_block, to_block FROM coverage "
+            "WHERE to_block > {a:UInt64} AND from_block < {b:UInt64} ORDER BY from_block",
+            a=from_block, b=to_block,
+        )
+        reached = from_block
+        for lo, hi in rows:
+            if reached >= to_block or lo > reached:
+                break
+            reached = max(reached, hi)
+        return reached >= to_block
