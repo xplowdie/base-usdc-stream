@@ -52,6 +52,7 @@ def test_panels_use_the_provisioned_datasource():
     ds = (ROOT / "grafana" / "provisioning" / "datasources" / "clickhouse.yaml").read_text()
     assert re.search(r"^\s+uid: clickhouse$", ds, re.M)
     assert re.search(r"^\s+username: grafana$", ds, re.M)  # the read-only ClickHouse user
+    assert re.search(r"^\s+password: \$CLICKHOUSE_GRAFANA_PASSWORD$", ds, re.M)  # its own secret
     for p in panels():
         [target] = p["targets"]
         assert p["datasource"] == target["datasource"] == {
@@ -62,3 +63,16 @@ def test_grafana_user_is_read_only():
     users = (ROOT / "clickhouse" / "users.d" / "grafana-user.xml").read_text()
     assert re.search(r"<readonly>2</readonly>", users)  # reads and SET only: no INSERT, no DDL
     assert re.search(r"<max_execution_time>\d+</max_execution_time>", users)
+    assert '<password from_env="CLICKHOUSE_GRAFANA_PASSWORD"/>' in users
+    # only what the dashboard reads: no url(), remote(), file(), no other database
+    assert re.findall(r"<query>(.*?)</query>", users) == [
+        "GRANT SELECT ON default.*", "GRANT SELECT ON system.kafka_consumers"]
+    # readonly 2 lets the user SET; constraints keep the limits from being raised
+    constraints = re.search(r"<constraints>(.*?)</constraints>", users, re.S).group(1)
+    assert re.search(r"<max_execution_time>\s*<max>30</max>", constraints)
+    # the plugin sends max_execution_time = its query timeout + 4 s (query_log: 25 -> 29);
+    # above the cap every panel fails with code 452
+    ds = (ROOT / "grafana" / "provisioning" / "datasources" / "clickhouse.yaml").read_text()
+    timeout = int(re.search(r'^\s+queryTimeout: "(\d+)"', ds, re.M).group(1))
+    assert timeout + 4 <= 30
+    assert re.search(r"<max_memory_usage>\s*<min>1</min>\s*<max>536870912</max>", constraints)

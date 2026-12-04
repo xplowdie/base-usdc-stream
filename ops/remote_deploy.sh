@@ -15,12 +15,15 @@ umask 077
 secret=/opt/usdc/clickhouse-password
 [ -s "$secret" ] || openssl rand -hex 24 > "$secret"
 CLICKHOUSE_PASSWORD="$(cat "$secret")"
+grafana_secret=/opt/usdc/clickhouse-grafana-password   # the read-only user `grafana`
+[ -s "$grafana_secret" ] || openssl rand -hex 24 > "$grafana_secret"
+CLICKHOUSE_GRAFANA_PASSWORD="$(cat "$grafana_secret")"
 HYPERSYNC_TOKEN="$(aws ssm get-parameter --name /usdc-stream/hypersync-token --with-decryption \
   --query Parameter.Value --output text 2>/dev/null || true)"
-export CLICKHOUSE_PASSWORD HYPERSYNC_TOKEN
+export CLICKHOUSE_PASSWORD CLICKHOUSE_GRAFANA_PASSWORD HYPERSYNC_TOKEN
 
 docker compose --profile app build --quiet ingester
-docker run --rm -e CLICKHOUSE_PASSWORD -e HYPERSYNC_TOKEN \
+docker run --rm -e CLICKHOUSE_PASSWORD -e CLICKHOUSE_GRAFANA_PASSWORD -e HYPERSYNC_TOKEN \
   --entrypoint /opt/venv/bin/python usdc-stream-ingester:latest \
   -m ops.deploy render-env --mode "$mode" > .env.new
 mv .env.new .env

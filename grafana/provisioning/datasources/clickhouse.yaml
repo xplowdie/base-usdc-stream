@@ -12,5 +12,7 @@ datasources:
       protocol: native
       username: grafana
       defaultDatabase: default
+      # the plugin sends max_execution_time = this + 4 s; the `grafana` profile caps it at 30
+      queryTimeout: "25"
     secureJsonData:
-      password: $CLICKHOUSE_PASSWORD
+      password: $CLICKHOUSE_GRAFANA_PASSWORD

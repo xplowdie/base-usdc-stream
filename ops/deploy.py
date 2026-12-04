@@ -19,8 +19,11 @@ import subprocess
 import sys
 import time
 
-ENV_KEYS = ("CLICKHOUSE_PASSWORD", "HYPERSYNC_TOKEN", "MAX_MBPS", "QUIET_WINDOW")
-SECRET_KEYS = frozenset({"CLICKHOUSE_PASSWORD", "HYPERSYNC_TOKEN"})
+ENV_KEYS = (
+    "CLICKHOUSE_PASSWORD", "CLICKHOUSE_GRAFANA_PASSWORD", "HYPERSYNC_TOKEN", "MAX_MBPS",
+    "QUIET_WINDOW",
+)
+SECRET_KEYS = frozenset({"CLICKHOUSE_PASSWORD", "CLICKHOUSE_GRAFANA_PASSWORD", "HYPERSYNC_TOKEN"})
 DEFAULTS = {"MAX_MBPS": "0"}
 MODES = ("demo", "run")
 
@@ -41,6 +44,10 @@ def _values(params: dict[str, str]) -> dict[str, str]:
             raise ValueError(f"{key} has characters that could break the .env file")
     if not values["CLICKHOUSE_PASSWORD"]:
         raise ValueError("CLICKHOUSE_PASSWORD is empty")
+    if not values["CLICKHOUSE_GRAFANA_PASSWORD"]:
+        raise ValueError("CLICKHOUSE_GRAFANA_PASSWORD is empty")
+    if values["CLICKHOUSE_GRAFANA_PASSWORD"] == values["CLICKHOUSE_PASSWORD"]:
+        raise ValueError("CLICKHOUSE_GRAFANA_PASSWORD must differ from CLICKHOUSE_PASSWORD")
     if mode == "run" and not values["HYPERSYNC_TOKEN"]:
         raise ValueError("HYPERSYNC_TOKEN is empty; `run` needs it (put it in SSM first)")
     return values

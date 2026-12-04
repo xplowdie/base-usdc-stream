@@ -60,11 +60,14 @@ jobs:
         with:
           version: "0.9.18"
           python-version: "3.12"
-      - name: ClickHouse password for this run only
+      - name: ClickHouse passwords for this run only
         run: |
           p="$(openssl rand -hex 24)"
           echo "::add-mask::$p"
           echo "CLICKHOUSE_PASSWORD=$p" >> "$GITHUB_ENV"
+          g="$(openssl rand -hex 24)"
+          echo "::add-mask::$g"
+          echo "CLICKHOUSE_GRAFANA_PASSWORD=$g" >> "$GITHUB_ENV"
       - run: docker compose up -d --wait kafka clickhouse
       - run: make topics
       - run: uv run pytest -m integration

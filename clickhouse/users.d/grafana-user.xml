@@ -1,18 +1,30 @@
 <!-- The user Grafana queries as. Any Grafana viewer can send any SQL through a data source, so
-     this user may only read: readonly 2 allows SELECT and SET (the plugin sets query settings),
-     never INSERT, ALTER, TRUNCATE or DROP. Same password as `default` (one secret in .env):
-     Grafana keeps it encrypted and shows it to no one; what this file limits is the SQL. -->
+     this user is the boundary, not the UI:
+     - grants: SELECT on the live database and the one system table the lag panel reads; no
+       table functions (url, remote, file, s3), no temporary tables, no other database;
+     - readonly 2: SELECT and SET only (the plugin sets query settings), never a write or DDL;
+     - constraints: SET cannot raise the time and memory limits;
+     - its own password (CLICKHOUSE_GRAFANA_PASSWORD), never the default user's. -->
 <clickhouse>
     <profiles>
         <grafana>
             <readonly>2</readonly>
             <max_execution_time>30</max_execution_time>
             <max_memory_usage>536870912</max_memory_usage>
+            <constraints>
+                <max_execution_time>
+                    <max>30</max>
+                </max_execution_time>
+                <max_memory_usage>
+                    <min>1</min>
+                    <max>536870912</max>
+                </max_memory_usage>
+            </constraints>
         </grafana>
     </profiles>
     <users>
         <grafana>
-            <password from_env="CLICKHOUSE_PASSWORD"/>
+            <password from_env="CLICKHOUSE_GRAFANA_PASSWORD"/>
             <profile>grafana</profile>
             <quota>default</quota>
             <networks>
@@ -22,6 +34,10 @@
                 <ip>172.16.0.0/12</ip>
                 <ip>192.168.0.0/16</ip>
             </networks>
+            <grants>
+                <query>GRANT SELECT ON default.*</query>
+                <query>GRANT SELECT ON system.kafka_consumers</query>
+            </grants>
         </grafana>
     </users>
 </clickhouse>

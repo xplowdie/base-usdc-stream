@@ -14,48 +14,61 @@ SHA = "3d59a7259e4656cf2c496ec44e5d8509323012dc"
 BUCKET = "usdc-stream-artifacts-123456789012"
 REGION = "eu-central-1"
 CMD_ID = "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"
+PW = {"CLICKHOUSE_PASSWORD": "pw", "CLICKHOUSE_GRAFANA_PASSWORD": "gpw"}
 
 
 def test_env_has_no_blank_token_for_run():
     with pytest.raises(ValueError, match="HYPERSYNC_TOKEN"):
-        render_env({"mode": "run", "HYPERSYNC_TOKEN": "", "CLICKHOUSE_PASSWORD": "pw"})
+        render_env({"mode": "run", "HYPERSYNC_TOKEN": "", **PW})
 
 
 def test_env_allows_blank_token_for_demo():
-    assert render_env({"mode": "demo", "CLICKHOUSE_PASSWORD": "pw"}) == (
-        "CLICKHOUSE_PASSWORD=pw\nHYPERSYNC_TOKEN=\nMAX_MBPS=0\nQUIET_WINDOW=\n"
+    assert render_env({"mode": "demo", **PW}) == (
+        "CLICKHOUSE_PASSWORD=pw\nCLICKHOUSE_GRAFANA_PASSWORD=gpw\nHYPERSYNC_TOKEN=\nMAX_MBPS=0\n"
+        "QUIET_WINDOW=\n"
     )
 
 
 def test_env_keeps_the_fixed_key_order():
     text = render_env({"QUIET_WINDOW": "18:45-20:30", "MAX_MBPS": "1.5",
-                       "HYPERSYNC_TOKEN": "tok-1", "CLICKHOUSE_PASSWORD": "pw", "mode": "run"})
+                       "HYPERSYNC_TOKEN": "tok-1", **PW, "mode": "run"})
     assert [line.split("=")[0] for line in text.splitlines()] == [
-        "CLICKHOUSE_PASSWORD", "HYPERSYNC_TOKEN", "MAX_MBPS", "QUIET_WINDOW",
+        "CLICKHOUSE_PASSWORD", "CLICKHOUSE_GRAFANA_PASSWORD", "HYPERSYNC_TOKEN", "MAX_MBPS",
+        "QUIET_WINDOW",
     ]
 
 
 def test_env_needs_a_clickhouse_password():
-    with pytest.raises(ValueError, match="CLICKHOUSE_PASSWORD"):
-        render_env({"mode": "demo", "CLICKHOUSE_PASSWORD": ""})
+    with pytest.raises(ValueError, match="^CLICKHOUSE_PASSWORD is empty"):
+        render_env({"mode": "demo", **PW, "CLICKHOUSE_PASSWORD": ""})
+
+
+def test_env_needs_its_own_grafana_password():
+    # the read-only ClickHouse user `grafana` never shares the default user's password
+    with pytest.raises(ValueError, match="^CLICKHOUSE_GRAFANA_PASSWORD is empty"):
+        render_env({"mode": "demo", **PW, "CLICKHOUSE_GRAFANA_PASSWORD": ""})
+    with pytest.raises(ValueError, match="must differ"):
+        render_env({"mode": "demo", **PW, "CLICKHOUSE_GRAFANA_PASSWORD": "pw"})
 
 
 @pytest.mark.parametrize("bad", ["a b", "a\nEXTRA=1", 'a"b', "a#b", "a$b", "a`b"])
 def test_env_rejects_values_that_could_break_the_file(bad):
     with pytest.raises(ValueError, match="CLICKHOUSE_PASSWORD"):
-        render_env({"mode": "demo", "CLICKHOUSE_PASSWORD": bad})
+        render_env({"mode": "demo", **PW, "CLICKHOUSE_PASSWORD": bad})
 
 
 def test_env_rejects_an_unknown_mode():
     with pytest.raises(ValueError, match="mode"):
-        render_env({"mode": "prod", "CLICKHOUSE_PASSWORD": "pw"})
+        render_env({"mode": "prod", **PW})
 
 
 def test_env_never_logged():
-    text = describe({"mode": "run", "HYPERSYNC_TOKEN": "tok-123", "CLICKHOUSE_PASSWORD": "pw-456"})
+    text = describe({"mode": "run", "HYPERSYNC_TOKEN": "tok-123", "CLICKHOUSE_PASSWORD": "pw-456",
+                     "CLICKHOUSE_GRAFANA_PASSWORD": "gpw-789"})
     assert "HYPERSYNC_TOKEN=***" in text and "CLICKHOUSE_PASSWORD=***" in text
-    assert "tok-123" not in text and "pw-456" not in text
-    assert "HYPERSYNC_TOKEN=(empty)" in describe({"mode": "demo", "CLICKHOUSE_PASSWORD": "pw"})
+    assert "CLICKHOUSE_GRAFANA_PASSWORD=***" in text
+    assert "tok-123" not in text and "pw-456" not in text and "gpw-789" not in text
+    assert "HYPERSYNC_TOKEN=(empty)" in describe({"mode": "demo", **PW})
 
 
 def test_remote_commands_carry_names_not_values():
