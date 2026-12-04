@@ -53,7 +53,7 @@ Measured or checked values the code and README rely on. Each line says when and 
 
 ## Live flow (measured by a 30-minute `run`)
 
-`usdc-stream run` from a first start, 2026-12-04 13:20:52–13:50:52 UTC, `POLL_SECONDS=10`, `MAX_MBPS=0`; stopped with SIGTERM.
+`python -m usdc_stream.cli run` from a first start, 2026-12-04 13:20:52–13:50:52 UTC, `POLL_SECONDS=10`, `MAX_MBPS=0`; stopped with SIGTERM.
 
 | Fact | Value | Checked |
 |---|---|---|
@@ -67,9 +67,9 @@ Measured or checked values the code and README rely on. Each line says when and 
 | Stop | SIGTERM → "stopped after a finished tick" in under 1 s | 2026-12-04 |
 | Errors | 0 warnings: no 429, no failed tick | 2026-12-04 |
 
-## Backfill (measured by `usdc-stream backfill`)
+## Backfill (measured by the `backfill` command)
 
-`usdc-stream backfill --from-block 65840272`, 2026-12-04 14:09:31–14:23:42 UTC, up to `live_start` = 66000272 (160,000 blocks ≈ 9 hours of chain), `MAX_MBPS=0`.
+`python -m usdc_stream.cli backfill --from-block 65840272`, 2026-12-04 14:09:31–14:23:42 UTC, up to `live_start` = 66000272 (160,000 blocks ≈ 9 hours of chain), `MAX_MBPS=0`.
 
 | Fact | Value | Checked |
 |---|---|---|

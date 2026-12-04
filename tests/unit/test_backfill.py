@@ -109,6 +109,35 @@ def test_backfill_watermark_of_another_range_is_ignored():
     assert ch.coverage == [(800, 900, "backfill")]
 
 
+def test_repair_inside_a_finished_backfill_resends_v3():
+    # the README's repair path: blocks of an earlier, finished backfill sent again as v3
+    w = World({n: 1 for n in range(900, 1000)}, safe=1149, finalized=1099)
+    hs, producer, store, ch = flowing(w)
+    go(hs, producer, store, 900)
+    sent = len(producer.messages(".usdc.transfers"))
+
+    report = go(hs, producer, store, 950, to_block_excl=960)
+
+    assert (w.hs_requests[-1]["from_block"], w.hs_requests[-1]["to_block"]) == (950, 960)
+    again = producer.messages(".usdc.transfers")[sent:]
+    assert [(m["block_number"], m["version"]) for m in again] == [(n, 3) for n in range(950, 960)]
+    assert (report.rows, report.stopped) == (10, None)
+
+
+def test_resend_reaching_the_backfill_watermark_sends_nothing():
+    # a known limit (README): the resume rule takes any watermark inside [from, to], so a range
+    # that reaches the end of the last backfill starts there; here nothing is left to send
+    w = World({n: 1 for n in range(900, 1000)}, safe=1149, finalized=1099)
+    hs, producer, store, ch = flowing(w)
+    go(hs, producer, store, 900)
+    requests, sent = len(w.hs_requests), len(producer.messages(".usdc.transfers"))
+
+    report = go(hs, producer, store, 900)  # the same range again
+
+    assert (report.rows, report.pages, report.stopped) == (0, 0, None)
+    assert (len(w.hs_requests), len(producer.messages(".usdc.transfers"))) == (requests, sent)
+
+
 def test_backfill_no_progress_page_stops():
     w = World({n: 1 for n in range(900, 1000)}, safe=1149, finalized=1099)
     hs, producer, store, ch = flowing(w)

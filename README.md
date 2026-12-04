@@ -56,11 +56,12 @@ Base is an OP Stack L2. Its nodes report three heads:
 - **unsafe**: the newest blocks from the sequencer, not yet posted to L1. This project never
   reads them.
 - **safe**: blocks derived from batch data already posted to L1. The ingester reads up to here.
-  Measured: a median 36 s behind the newest block (11–77 s).
+  Measured lag: a median 36 s (11–77 s).
 - **finalized**: blocks derived from L1 data in a finalized L1 block. Rows are made final here.
-  Measured: a median 1,062 s (≈ 18 min) behind the newest block (852–1,262 s).
+  Measured lag: a median 1,062 s, ≈ 18 min (852–1,262 s).
 
-(60 samples over one hour on 2026-11-28; 5.0 blocks a second.)
+(60 samples over one hour on 2026-11-28; 5.0 blocks a second. The block → ClickHouse latency in
+the results adds the 10-second poll and the Kafka hop to these.)
 
 A reorg below `safe` would need L1 itself to reorg, so it is rare, but it is the case this design
 is built around: everything is first stored as provisional (`safe`) and is corrected, if needed,
@@ -94,7 +95,7 @@ on the same key, because 3 > 2.
 
 ## The live flow, tick by tick
 
-`usdc-stream run` repeats one tick every 10 seconds:
+The `run` command (`python -m usdc_stream.cli run`) repeats one tick every 10 seconds:
 
 1. Read the `safe` and `finalized` heads from the RPC (they never go back: an answer from a
    lagging node behind a load balancer is ignored) and the archive height from HyperSync.
@@ -132,8 +133,8 @@ finalized watermark.
 
 ### Backfill
 
-`usdc-stream backfill --from-block N` sends history straight as v3, up to `live_start` by
-default. It refuses any block above the finalized watermark, so no reorg can reach what it sends.
+`python -m usdc_stream.cli backfill --from-block N` sends history straight as v3, up to
+`live_start` by default. It refuses any block above the finalized watermark, so no reorg can reach what it sends.
 A quiet window (below) or a stop ends it cleanly before the next page.
 
 ## Reorgs: handled and tested, not observed
@@ -164,12 +165,13 @@ result: OK
 
 ### Why not `rollback_guard`
 
-HyperSync can return a `rollback_guard` with a response (hashes at the edges of the blocks it
-served) so that a client reading near the chain tip can notice the chain changed under it. This
-code does not request or read it. It never reads above `safe`, and the correction that counts is
-made at `finalized`, where every stored key of the range is compared with the finalized chain and
-the finalized block's hash is cross-checked against the RPC. A guard would only allow an earlier,
-provisional correction, which finalization would then repeat.
+HyperSync's response has an optional `rollback_guard`: the hash of the last block a query scanned
+and the parent hash of the first, so a client can compare successive queries and notice a reorg
+between them. It is set only when a query starts in recent, not yet final blocks near the tip (in
+the recorded test fixture it is `null`). This code does not read it. The correction that counts
+is made at `finalized`, where every stored key of the range is compared with the finalized chain
+and the finalized block's hash is cross-checked against the RPC. A guard would only allow an
+earlier, provisional correction at `safe`, which finalization would then repeat.
 
 ## Why Kafka: `make rebuild`
 
@@ -197,7 +199,8 @@ uv run python -m usdc_stream.cli backfill --from-block A --to-block B   # B: exc
 
 With equal versions, `FINAL` keeps the row inserted last
 (`test_resent_finalized_row_replaces_the_earlier_one`). The repair also comes later in the topic,
-so a rebuild replays it after the wrong row and keeps it (`test_rebuild_same_counts`).
+so a rebuild replays it after the wrong row and keeps it (`test_rebuild_same_counts`). The range
+must not reach the block after the last backfill's watermark (see Known limits).
 
 ## Reconciliations
 
@@ -268,9 +271,10 @@ stack (state bucket, monthly budget) and a main stack (VPC, instance, artifacts 
 - **Reorg correction is tested, not observed** on live data (above).
 - **A wrong v3 row at a key the finalized chain does not have** cannot be replaced by any message:
   it needs a manual delete in ClickHouse, and a rebuild would bring it back.
-- **`backfill` resumes from its watermark** whenever that lies inside the requested range, so
-  re-sending a range that crosses the end of an earlier backfill starts at that end; send the two
-  sides separately.
+- **`backfill` resumes from its watermark W** whenever block W + 1 lies in the requested range,
+  ends included. A range that reaches W + 1 is sent only from there: the same range twice, the
+  original backfill range again, or a range ending exactly at W + 1 sends nothing, records the
+  range as covered and still exits 0. A range wholly below W + 1, or above it, is sent in full.
 - **Grafana** is anonymous and read-only, bound to 127.0.0.1. Its ClickHouse user can run any
   `SELECT` on the live database and `system.kafka_consumers`, within 30 s and 512 MiB a query;
   put an authenticating proxy in front before exposing it.
