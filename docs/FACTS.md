@@ -87,6 +87,7 @@ Measured or checked values the code and README rely on. Each line says when and 
 | Fact | Value | Checked |
 |---|---|---|
 | Supply reconciliation | blocks (65840271, 66004994]: the whole gap-free span (backfill + live flow), 164,723 blocks ≈ 9.3 hours; `totalSupply()` 4,226,189,623.779319 → 4,166,747,556.646189 USDC, change **−59,442,067.133130**; mints − burns in ClickHouse **−59,442,067.133130**; **diff 0** | 2026-12-04 |
+| Balance completeness (5 largest addresses by volume, same blocks) | `balanceOf()` change = in − out for all five, **diff 0**: 0xbbbb…effcb −24,550,664.253282 USDC, 0xe703…bd3c +528,347.308071 USDC, three pass-through addresses with in = out (change 0; a missed transfer of a pair would show as a diff) | 2026-12-04 |
 | Block → ClickHouse latency (`latency.sql`, live flow only, exact quantiles) | safe: p50 45.7 s, p95 148.5 s, max 165.1 s (111,021 rows); finalized: p50 988.9 s (16.5 min), p95 1,172.7 s, max 1,199.7 s (62,249 rows); the Kafka → ClickHouse part: p50 1.03 s (safe), 0.69 s (finalized) | 2026-12-04 |
 | Consumer lag (`consumer_lag.sql`) | 0 on both topics: committed = end offset (`base.usdc.transfers` 2,439,483, `base.blocks` 164,897) | 2026-12-04 |
 | Corrections (`corrections.sql`) | 0 deleted transfers, 0 orphaned blocks | 2026-12-04 |

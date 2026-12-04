@@ -3,7 +3,7 @@
 import pytest
 
 from tests.world import FakeClickHouse, FakeStore
-from usdc_stream.checks import SupplyCheck, reconcile_supply
+from usdc_stream.checks import BalanceCheck, SupplyCheck, reconcile_balances, reconcile_supply
 from usdc_stream.messages import deletion_message, transfer_message
 from usdc_stream.model import StoredKey, TransferRow
 from usdc_stream.store import span_start
@@ -14,12 +14,17 @@ ENDS = {"mint": (ZERO, HOLDER), "burn": (HOLDER, ZERO), "transfer": (HOLDER, HOL
 
 
 class SupplyRpc:
-    def __init__(self, supply: dict[int, int]):
+    def __init__(self, supply: dict[int, int], balances: dict[tuple[str, int], int] | None = None):
         self.supply, self.calls = supply, []
+        self.balances, self.balance_calls = balances or {}, []
 
     def total_supply(self, block: int) -> int:
         self.calls.append(block)
         return self.supply[block]
+
+    def balance_of(self, addr: str, block: int) -> int:
+        self.balance_calls.append((addr, block))
+        return self.balances[(addr.lower(), block)]
 
 
 def held(*rows, live_start=100, finalized=200, deleted=()) -> FakeStore:
@@ -117,3 +122,62 @@ def test_span_start():
     assert span_start([(40, 120), (100, 201)], 201) == 40       # overlap
     assert span_start([(40, 100)], 201) is None                 # 200 itself not covered
     assert span_start([], 201) is None
+
+
+A, B, C = ("0x" + c * 40 for c in "abc")
+
+
+def moved(*rows, live_start=100, finalized=200, deleted=()) -> FakeStore:
+    """Like `held`, with explicit ends: rows are (block, from, to, value)."""
+    ch = FakeClickHouse()
+    ch.watermarks.update(live_start=live_start, safe=finalized, finalized=finalized)
+    for n, src, dst, value in rows:
+        kind = "mint" if src == ZERO else "burn" if dst == ZERO else "transfer"
+        row = TransferRow(block_number=n, block_hash=f"0x{n:x}", block_time=0, log_index=0,
+                          tx_hash="0x", from_addr=src, to_addr=dst, value=value, kind=kind)
+        state = "safe" if n in deleted else "finalized"  # a reorg can only remove a safe row
+        ch.deliver("t.usdc.transfers", [transfer_message(row, state, 0)])
+    for n in deleted:
+        ch.deliver("t.usdc.transfers", [deletion_message(StoredKey(n, 0, f"0x{n:x}"), 0)])
+    return FakeStore(ch)
+
+
+def test_balance_exact():
+    store = moved((110, B, A, 7),       # at b1: before the interval
+                  (120, B, A, 300),
+                  (130, A, C, 100),
+                  (140, ZERO, A, 50),   # a mint to A
+                  (145, A, A, 999),     # to itself: no change
+                  (148, B, A, 77),      # removed by a reorg
+                  (151, B, A, 5),       # after b2
+                  deleted=(148,))
+    rpc = SupplyRpc({}, {(A, 110): 1000, (A, 150): 1250, (C, 110): 0, (C, 150): 100})
+
+    assert reconcile_balances(rpc, store, [A.upper().replace("0X", "0x"), C], 110, 150) == [
+        BalanceCheck(addr=A, delta_balance=250, net_flow=250, diff=0),
+        BalanceCheck(addr=C, delta_balance=100, net_flow=100, diff=0),
+    ]
+
+
+def test_balance_reports_a_gap():
+    store = moved((120, B, A, 300))
+    rpc = SupplyRpc({}, {(A, 110): 0, (A, 150): 280})
+
+    assert reconcile_balances(rpc, store, [A], 110, 150)[0].diff == -20
+
+
+def test_balance_refuses_uncovered():
+    store, rpc = moved(live_start=100), SupplyRpc({})
+
+    with pytest.raises(ValueError, match=r"\[51, 151\) is not covered"):
+        reconcile_balances(rpc, store, [A], 50, 150)
+    assert rpc.balance_calls == []
+
+
+def test_balance_refuses_above_finalized():
+    store, rpc = moved(finalized=200), SupplyRpc({})
+
+    with pytest.raises(ValueError, match="above the finalized watermark 200"):
+        reconcile_balances(rpc, store, [A], 150, 201)
+    assert rpc.balance_calls == []
+

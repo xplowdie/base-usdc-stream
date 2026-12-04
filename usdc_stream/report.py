@@ -1,7 +1,8 @@
 """`report`: the supply check over the whole gap-free span, then the queries in sql/queries/.
 
 The span is the coverage that reaches the finalized watermark: b1 is the block just before it,
-b2 = wm_finalized. Exit code 0 when the supply matches, 1 on a diff, 2 when there is nothing to
+b2 = wm_finalized. The same span checks the balances of the TOP_HOLDERS addresses with the most
+volume in it. Exit code 0 when everything matches, 1 on a diff, 2 when there is nothing to
 check yet. A diff right after a backfill can be ClickHouse still reading from Kafka: the consumer
 lag is printed next to it.
 """
@@ -11,8 +12,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TextIO
 
-from .checks import reconcile_supply
+from .checks import reconcile_balances, reconcile_supply
 
+TOP_HOLDERS = 5
 QUERY_DIR = Path(__file__).resolve().parent.parent / "sql" / "queries"
 ORDER = ("consumer_lag", "net_issuance_24h", "top_transfers", "latency", "corrections")
 
@@ -38,13 +40,14 @@ def render(columns: list[str], rows: list[tuple]) -> str:
                      for line in cells)
 
 
-def _supply(rpc, store, out: TextIO) -> int:
+def _span(store) -> tuple[int, int] | None:
+    """(b1, b2): the gap-free coverage that reaches the finalized watermark, as (b1, b2]."""
     finalized = store.get_watermark("finalized")
     start = None if finalized is None else store.covered_start(finalized + 1)
-    if start is None:
-        out.write("== supply ==\nnothing finalized and covered yet\n")
-        return 2
-    b1, b2 = start - 1, finalized
+    return None if start is None else (start - 1, finalized)
+
+
+def _supply(rpc, store, out: TextIO, b1: int, b2: int) -> int:
     c = reconcile_supply(rpc, store, b1, b2)
     verdict = "OK" if c.diff == 0 else "MISMATCH"
     out.write(f"== supply, blocks ({b1}, {b2}] ==\n"
@@ -54,8 +57,23 @@ def _supply(rpc, store, out: TextIO) -> int:
     return 0 if c.diff == 0 else 1
 
 
+def _balances(rpc, store, out: TextIO, b1: int, b2: int) -> int:
+    addrs = store.top_addresses(b1 + 1, b2 + 1, TOP_HOLDERS)
+    checks = reconcile_balances(rpc, store, addrs, b1, b2)
+    rows = [(c.addr, usdc(c.delta_balance), usdc(c.net_flow), c.diff,
+             "OK" if c.diff == 0 else "MISMATCH") for c in checks]
+    out.write(f"\n== balances of the {len(addrs)} largest addresses by volume, same blocks ==\n"
+              + render(["address", "balanceOf change", "in - out", "diff", ""], rows) + "\n")
+    return 0 if all(c.diff == 0 for c in checks) else 1
+
+
 def write_report(rpc, store, out: TextIO, queries: dict[str, str]) -> int:
-    rc = _supply(rpc, store, out)
+    span = _span(store)
+    if span is None:
+        out.write("== supply ==\nnothing finalized and covered yet\n")
+        rc = 2
+    else:
+        rc = max(_supply(rpc, store, out, *span), _balances(rpc, store, out, *span))
     for name, sql in queries.items():
         columns, rows = store.run_query(sql)
         out.write(f"\n== {name} ==\n{render(columns, rows)}\n")

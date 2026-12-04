@@ -39,6 +39,8 @@ def span_start(intervals: list[tuple[int, int]], end_excl: int) -> int | None:
     return start if start < end_excl else None
 
 
+ZERO_ADDRESS = "0x" + "0" * 40
+
 DEMO_TABLES = ("transfers", "blocks", "events", "watermark", "coverage", "fetch_stats")
 
 
@@ -170,6 +172,36 @@ class Store:
             a=from_block, b=to_block_excl,
         )[0]
         return int(minted), int(burned)
+
+    def top_addresses(self, from_block: int, to_block_excl: int, n: int) -> list[str]:
+        """The n addresses with the most volume (in + out) in [from_block, to_block_excl).
+
+        The zero address is left out: it is where mints come from and burns go, not a holder.
+        """
+        rows = self._rows(
+            "SELECT addr, sum(value) AS volume FROM transfers FINAL "
+            "ARRAY JOIN arrayDistinct([from_addr, to_addr]) AS addr "
+            "WHERE block_number >= {a:UInt64} AND block_number < {b:UInt64} AND is_deleted = 0 "
+            "AND addr != {zero:String} "
+            "GROUP BY addr ORDER BY volume DESC, addr LIMIT {n:UInt32}",
+            a=from_block, b=to_block_excl, zero=ZERO_ADDRESS, n=n,
+        )
+        return [addr for addr, _ in rows]
+
+    def flows(self, addrs: list[str], from_block: int,
+              to_block_excl: int) -> dict[str, tuple[int, int]]:
+        """addr -> (Σin, Σout) in raw units over [from_block, to_block_excl), as FINAL shows them.
+
+        A transfer to itself counts once on each side. Addresses with no transfer are missing.
+        """
+        rows = self._rows(
+            "SELECT addr, sumIf(value, to_addr = addr), sumIf(value, from_addr = addr) "
+            "FROM transfers FINAL ARRAY JOIN arrayDistinct([from_addr, to_addr]) AS addr "
+            "WHERE block_number >= {a:UInt64} AND block_number < {b:UInt64} AND is_deleted = 0 "
+            "AND addr IN {addrs:Array(String)} GROUP BY addr",
+            a=from_block, b=to_block_excl, addrs=[x.lower() for x in addrs],
+        )
+        return {addr: (int(inflow), int(outflow)) for addr, inflow, outflow in rows}
 
     def run_query(self, sql: str) -> tuple[list[str], list[tuple]]:
         """A report query from sql/queries/: (column names, rows)."""

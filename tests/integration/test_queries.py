@@ -55,6 +55,34 @@ def test_mint_burn_counts_final_rows(store, send, ch, block_base):
     assert store.mint_burn(b + 1, b + 3) == (400, 100)
 
 
+def test_top_addresses_and_flows(store, send, ch, block_base):
+    b = block_base
+    a, c = "0x" + "a" * 40, "0x" + "c" * 40
+    rows = [
+        (b, HOLDER, a, 9_999),         # before the range
+        (b + 1, HOLDER, a, 300),
+        (b + 2, a, c, 100),
+        (b + 3, ZERO, c, 10_000),      # a mint: the zero address is never a holder
+        (b + 4, a, a, 999),            # to itself
+        (b + 5, HOLDER, a, 50),        # removed by a reorg
+        (b + 6, c, HOLDER, 1),         # the exclusive end
+    ]
+    msgs = [transfer_message(TransferRow(
+        block_number=n, block_hash=f"0x{n:x}", block_time=0, log_index=0, tx_hash="0x",
+        from_addr=src, to_addr=dst, value=v,
+        kind="mint" if src == ZERO else "transfer"), "safe" if n == b + 5 else "finalized", 0)
+        for n, src, dst, v in rows]
+    msgs.append(tombstone(b + 5))
+    send(TOPIC_TRANSFERS, msgs)
+    wait_until(lambda: events_in(ch, b, b + 7) == len(msgs), 30)
+
+    # volume in [b+1, b+6): c 10,100; a 300 + 100 + 999 (counted once); HOLDER 300
+    assert store.top_addresses(b + 1, b + 6, 3) == [c, a, HOLDER]
+    assert store.flows([a, c, HOLDER], b + 1, b + 6) == {
+        a: (300 + 999, 100 + 999), c: (10_100, 0), HOLDER: (0, 300)}
+    assert store.flows([a.upper().replace("0X", "0x")], b + 1, b + 6) == {a: (1_299, 1_099)}
+
+
 def test_report_queries_on_seeded_demo(store, send, ch, block_base):
     store.reset_demo()
     b, t = block_base, int(time.time())
