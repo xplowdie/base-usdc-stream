@@ -1,5 +1,8 @@
-.PHONY: up down topics schema test test-integration reorg-demo probe aws-check
+.PHONY: up down topics schema test test-integration reorg-demo probe aws-check \
+	aws-init aws-plan aws-up aws-down aws-deploy aws-ssm
 
+TF_MAIN := terraform -chdir=infra/aws/main
+MODE ?= demo
 TOPICS := base.usdc.transfers base.blocks demo.usdc.transfers demo.blocks
 KAFKA_TOPICS := docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092
 
@@ -39,6 +42,32 @@ reorg-demo:
 # Account-wide leftover check (read-only). Exit 1 if anything that costs money is still there.
 aws-check:
 	uv run --extra aws python -m ops.aws_check --profile usdc-sandbox
+
+# --- AWS (main stack). aws-up and aws-down create or destroy paid resources: Ion's OK first. ---
+
+# Once per laptop: the main stack's state lives in the base stack's bucket (backend.hcl, gitignored).
+aws-init:
+	$(TF_MAIN) init -backend-config=backend.hcl
+
+aws-plan:
+	$(TF_MAIN) plan
+
+aws-up:
+	$(TF_MAIN) apply
+
+# Always ends with the account-wide check: 0 resources left, or exit 1.
+aws-down:
+	$(TF_MAIN) destroy
+	$(MAKE) aws-check
+
+# Ship HEAD to the instance and run it there: MODE=demo (reorg demo) or MODE=run.
+aws-deploy:
+	uv run --extra aws python -m ops.deploy deploy --mode $(MODE)
+
+# One shell command on the instance, from /opt/usdc: make aws-ssm CMD="cd app && docker compose ps"
+aws-ssm:
+	@test -n "$$CMD" || { echo 'usage: make aws-ssm CMD="..."'; exit 2; }
+	uv run --extra aws python -m ops.deploy ssm "$$CMD"
 
 # Record facts in docs/FACTS.md and the HyperSync fixture (by hand, daytime; needs .env).
 probe:

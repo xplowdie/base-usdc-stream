@@ -1,0 +1,5 @@
+# Copy to backend.hcl (gitignored: the bucket name holds the account ID), then
+#   make aws-init
+# The bucket is the base stack's output `state_bucket`.
+bucket  = "usdc-stream-tfstate-<account-id>"
+profile = "usdc-sandbox"

@@ -66,6 +66,28 @@ services:
         condition: service_healthy
     networks: [stream]
 
+  # The app profile: started only with `--profile app` (locally or on EC2).
+  ingester:
+    profiles: [app]
+    build: .
+    image: usdc-stream-ingester:latest
+    command: ["run"]   # the live loop arrives with Task 7; `run --rm ingester reorg-demo` works now
+    mem_limit: 512m
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # inside the compose network; the 127.0.0.1 defaults are for the host
+      KAFKA_BOOTSTRAP: kafka:29092
+      CLICKHOUSE_URL: http://clickhouse:8123
+    depends_on:
+      kafka:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    stop_grace_period: 30s
+    networks: [stream]
+
 networks:
   stream: {}
 
