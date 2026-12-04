@@ -1,0 +1,16 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+backend.hcl
+crash.log
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+# Local
+.env
+.superpowers/
