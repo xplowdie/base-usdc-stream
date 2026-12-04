@@ -1,10 +1,17 @@
-<!-- The default user without a password, reachable only through the 127.0.0.1 port mapping
-     (compose publishes 8123/9000 on 127.0.0.1 only). -->
+<!-- The default user with a password from CLICKHOUSE_PASSWORD (.env, never committed).
+     127.0.0.1 is shared by every local user and every browser tab, so the loopback port
+     mapping alone is not an access boundary. Networks: loopback plus private ranges
+     (the host reaches the container through the Docker bridge gateway). -->
 <clickhouse>
     <users>
         <default>
-            <networks>
-                <ip>::/0</ip>
+            <password from_env="CLICKHOUSE_PASSWORD"/>
+            <networks replace="replace">
+                <ip>::1</ip>
+                <ip>127.0.0.1</ip>
+                <ip>10.0.0.0/8</ip>
+                <ip>172.16.0.0/12</ip>
+                <ip>192.168.0.0/16</ip>
             </networks>
         </default>
     </users>

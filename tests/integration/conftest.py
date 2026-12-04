@@ -15,6 +15,7 @@ import pytest
 from confluent_kafka import Producer
 
 CLICKHOUSE_HOST = os.environ.get("CLICKHOUSE_HOST", "127.0.0.1")
+CLICKHOUSE_PASSWORD = os.environ.get("CLICKHOUSE_PASSWORD", "")  # from .env via `make`
 KAFKA_BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP", "127.0.0.1:9092")
 DB = "demo"
 TOPIC_TRANSFERS = "demo.usdc.transfers"
@@ -26,7 +27,9 @@ _blocks = itertools.count(int(time.time()) * 1000)
 
 @pytest.fixture(scope="session")
 def ch():
-    return clickhouse_connect.get_client(host=CLICKHOUSE_HOST, port=8123, database=DB)
+    return clickhouse_connect.get_client(
+        host=CLICKHOUSE_HOST, port=8123, database=DB, password=CLICKHOUSE_PASSWORD
+    )
 
 
 @pytest.fixture
