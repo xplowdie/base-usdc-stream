@@ -36,6 +36,13 @@ Measured or checked values the code and README rely on. Each line says when and 
 | Fixture | `tests/fixtures/hypersync_usdc.json`: blocks 65555621–65555640, 256 logs, a mint or burn at block 65555631 | 2026-12-04 |
 <!-- probe:end -->
 
+## HyperSync endpoints (checked by hand)
+
+| Fact | Value | Checked |
+|---|---|---|
+| Archive height | `GET /height` (same host as `/query`, bearer token) answers `{"height": N}` | 2026-12-04 |
+| One block's hash | `from_block = n`, `to_block = n + 1`, `include_all_blocks: true`, block fields `number, hash`: the header comes back even for a block with no USDC logs (block 1000); its hash equals `eth_getBlockByNumber(1000)` from the RPC | 2026-12-04 |
+
 ## Local stack (measured by `make test-integration`)
 
 | Fact | Value | Checked |
