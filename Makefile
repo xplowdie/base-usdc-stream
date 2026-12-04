@@ -1,4 +1,4 @@
-.PHONY: up down topics schema test test-integration reorg-demo rebuild probe aws-check \
+.PHONY: up down topics schema test test-integration reorg-demo rebuild report probe aws-check \
 	aws-init aws-plan aws-up aws-down aws-deploy aws-ssm
 
 TF_MAIN := terraform -chdir=infra/aws/main
@@ -45,6 +45,11 @@ rebuild:
 	@test -n "$(DB)" && test -n "$(TOPICS)" || \
 		{ echo "usage: make rebuild DB=demo TOPICS=demo  (DB=default TOPICS=base CONFIRM=yes)" >&2; exit 2; }
 	uv run python -m usdc_stream.cli rebuild --db $(DB) --topics $(TOPICS)$(if $(CONFIRM), --yes)
+
+# totalSupply() against mints - burns over the whole covered span, then sql/queries/.
+# Exit 1 on a supply diff. DB=demo for the demo database (default: the live data).
+report:
+	uv run python -m usdc_stream.cli report$(if $(DB), --db $(DB))
 
 # Account-wide leftover check (read-only). Exit 1 if anything that costs money is still there.
 aws-check:

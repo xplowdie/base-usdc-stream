@@ -21,6 +21,7 @@ from usdc_stream.hypersync import HyperSync
 from usdc_stream.model import StoredKey
 from usdc_stream.producer import ProduceError
 from usdc_stream.rpc import USDC, RpcRefused
+from usdc_stream.store import is_covered, span_start
 
 HS_URL = "https://hs.example/query"
 TOKEN = "TOKEN-never-shown"
@@ -137,6 +138,7 @@ class FakeClickHouse:
     coverage: list[tuple] = field(default_factory=list)  # (from_block, to_block_excl, source)
     hold: bool = False
     pending: list[tuple[str, list[dict]]] = field(default_factory=list)
+    query_results: dict[str, tuple[list[str], list[tuple]]] = field(default_factory=dict)
 
     def deliver(self, topic: str, msgs: list[dict]) -> None:
         self.pending.append((topic, msgs))
@@ -193,6 +195,28 @@ class FakeStore:
 
     def add_coverage(self, from_block: int, to_block: int, source: str) -> None:
         self.ch.coverage.append((from_block, to_block, source))
+
+    def _intervals(self) -> list[tuple[int, int]]:
+        intervals = [(a, b) for a, b, _ in self.ch.coverage]
+        w = self.ch.watermarks
+        if "live_start" in w and "finalized" in w:
+            intervals.append((w["live_start"], w["finalized"] + 1))
+        return intervals
+
+    def covered(self, from_block: int, to_block: int) -> bool:
+        return is_covered(self._intervals(), from_block, to_block)
+
+    def covered_start(self, end_excl: int) -> int | None:
+        return span_start(self._intervals(), end_excl)
+
+    def mint_burn(self, from_block: int, to_block_excl: int) -> tuple[int, int]:
+        rows = [m for m in self.ch.live_transfers()
+                if from_block <= m["block_number"] < to_block_excl]
+        return (sum(int(m["value"]) for m in rows if m["kind"] == "mint"),
+                sum(int(m["value"]) for m in rows if m["kind"] == "burn"))
+
+    def run_query(self, sql: str) -> tuple[list[str], list[tuple]]:
+        return self.ch.query_results[sql]
 
 
 class FakeProducer:

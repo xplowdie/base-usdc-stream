@@ -28,3 +28,8 @@ def test_topics_target_still_lists_every_topic():
     dry = make("-n", "topics").stdout
     for topic in ("base.usdc.transfers", "base.blocks", "demo.usdc.transfers", "demo.blocks"):
         assert topic in dry
+
+
+def test_report_defaults_to_the_live_data():
+    assert "cli report\n" in make("-n", "report").stdout
+    assert "cli report --db demo" in make("-n", "report", "DB=demo").stdout

@@ -185,9 +185,11 @@ def test_covered_joins_backfill_and_flow(store, block_base):
     store.set_watermark("finalized", b + 249)
     store.set_watermark("live_start", b + 101)
     assert not store.covered(b, b + 250)  # block b+100 is in neither
+    assert store.covered_start(b + 250) == b + 101
     store.set_watermark("live_start", b + 100)
     assert store.covered(b, b + 250)
     assert not store.covered(b, b + 251)  # b+250 is not finalized yet
+    assert store.covered_start(b + 250) == b  # the span a report reconciles
 
 
 def test_fetch_stats_roundtrip(ch, store, block_base):

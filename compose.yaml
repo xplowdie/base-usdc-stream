@@ -51,6 +51,7 @@ services:
       # single files: mounting the whole config.d would hide the image's docker_related_config.xml
       # (listen on all interfaces inside the container)
       - ./clickhouse/config.d/memory.xml:/etc/clickhouse-server/config.d/memory.xml:ro
+      - ./clickhouse/config.d/kafka.xml:/etc/clickhouse-server/config.d/kafka.xml:ro
       - ./clickhouse/users.d/default-user.xml:/etc/clickhouse-server/users.d/default-user.xml:ro
       - ./clickhouse/init:/docker-entrypoint-initdb.d:ro
     ulimits:

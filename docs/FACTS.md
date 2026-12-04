@@ -80,9 +80,25 @@ Measured or checked values the code and README rely on. Each line says when and 
 | Coverage | backfill [65840272, 66000272) + live flow [66000272, 66004995) = continuous; `covered(65840272, wm_finalized + 1)` true, one block more false | 2026-12-04 |
 | Memory and disk afterwards | ClickHouse 401 MiB of 2 GiB, Kafka 583 MiB of 1 GiB; volumes: Kafka 1.45 GB, ClickHouse 0.97 GB | 2026-12-04 |
 
+## Report (measured by `make report`)
+
+`make report` on 2026-12-04 after the live run and the backfill; the same output from the image (`docker compose --profile app run --rm ingester report`).
+
+| Fact | Value | Checked |
+|---|---|---|
+| Supply reconciliation | blocks (65840271, 66004994]: the whole gap-free span (backfill + live flow), 164,723 blocks ≈ 9.3 hours; `totalSupply()` 4,226,189,623.779319 → 4,166,747,556.646189 USDC, change **−59,442,067.133130**; mints − burns in ClickHouse **−59,442,067.133130**; **diff 0** | 2026-12-04 |
+| Block → ClickHouse latency (`latency.sql`, live flow only, exact quantiles) | safe: p50 45.7 s, p95 148.5 s, max 165.1 s (111,021 rows); finalized: p50 988.9 s (16.5 min), p95 1,172.7 s, max 1,199.7 s (62,249 rows); the Kafka → ClickHouse part: p50 1.03 s (safe), 0.69 s (finalized) | 2026-12-04 |
+| Consumer lag (`consumer_lag.sql`) | 0 on both topics: committed = end offset (`base.usdc.transfers` 2,439,483, `base.blocks` 164,897) | 2026-12-04 |
+| Corrections (`corrections.sql`) | 0 deleted transfers, 0 orphaned blocks | 2026-12-04 |
+| Net issuance, last 24 h held (`net_issuance_24h.sql`) | window 2026-12-03 13:50 → 2026-12-04 13:50 UTC, data from 04:27 UTC (the backfill reaches back ~9 h): 3,387 mints, 2,998 burns, net −59,329,439.93 USDC; 48,772 rows still safe | 2026-12-04 |
+| Largest transfers (`top_transfers.sql`) | the top 10 are five transactions, each moving 291–300 million USDC from one address and back to it in the same transaction (a flash-loan pattern) | 2026-12-04 |
+
 ## Choices made from these facts
 
 | Choice | Value | Why |
 |---|---|---|
 | `MAX_MBPS` on the build machine | `0` (no extra cap) | pacing already caps HyperSync: ≤ ~450 KB per page every 3 s ≈ 1.2 Mbit/s; the live flow measured 0.05 Mbit/s on average, 0.31 Mbit/s in its busiest minute |
 | Backfill size | 2–5 million rows ≈ 9–23 hours of history; ~30–50 million ≈ 6–9 days, which would take ~3–5 hours at 2,664 rows/s and ~2–3 GB of traffic | ~5.3 million USDC transfers per day on Base (30 minutes of the live flow; one probe page had said 7.5 million); the measured backfill ran at 2,664 rows/s |
+| Consumer lag source | librdkafka statistics every 10 s (`clickhouse/config.d/kafka.xml`), read from `system.kafka_consumers.rdkafka_stat` | the Kafka table engine has no per-table statistics setting (26.8 rejects `kafka_statistics_interval_ms`); the server-level `<kafka>` block fills `consumer_lag`, so the lag is plain SQL (Grafana can show it) |
+| "Last 24 h" | the 24 h that end at the newest block held, with `data_from` | `now()` would show nothing while the flow is stopped; `data_from` says when less than a day is held |
+| Latency quantiles | `quantileExact` | `quantile` samples; two runs over the same events printed different p95 values |

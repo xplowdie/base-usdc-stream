@@ -24,6 +24,21 @@ def is_covered(intervals: list[tuple[int, int]], a: int, b: int) -> bool:
     return reached >= b
 
 
+def span_start(intervals: list[tuple[int, int]], end_excl: int) -> int | None:
+    """Where the gap-free union of `intervals` that reaches `end_excl` begins.
+
+    None when block end_excl - 1 itself is not covered.
+    """
+    start = end_excl
+    moved = True
+    while moved:
+        moved = False
+        for lo, hi in intervals:
+            if lo < start <= hi:
+                start, moved = lo, True
+    return start if start < end_excl else None
+
+
 DEMO_TABLES = ("transfers", "blocks", "events", "watermark", "coverage", "fetch_stats")
 
 
@@ -127,17 +142,36 @@ class Store:
             a=from_block, b=to_block_excl,
         )
 
-    def covered(self, from_block: int, to_block: int) -> bool:
-        """[from_block, to_block) is covered with no gap by backfills and the live flow.
-
-        The flow covers [live_start, wm_finalized + 1); the backfills are rows of `coverage`.
-        """
-        intervals = self._rows(
-            "SELECT from_block, to_block FROM coverage "
-            "WHERE to_block > {a:UInt64} AND from_block < {b:UInt64}",
-            a=from_block, b=to_block,
-        )
+    def _intervals(self) -> list[tuple[int, int]]:
+        """Covered block intervals: the backfills (rows of `coverage`) and the live flow,
+        which covers [live_start, wm_finalized + 1)."""
+        intervals = self._rows("SELECT from_block, to_block FROM coverage")
         live_start, finalized = self.get_watermark("live_start"), self.get_watermark("finalized")
         if live_start is not None and finalized is not None:
             intervals.append((live_start, finalized + 1))
-        return is_covered(intervals, from_block, to_block)
+        return intervals
+
+    def covered(self, from_block: int, to_block: int) -> bool:
+        """[from_block, to_block) is covered with no gap by backfills and the live flow."""
+        return is_covered(self._intervals(), from_block, to_block)
+
+    def covered_start(self, end_excl: int) -> int | None:
+        """The first block of the gap-free coverage that reaches `end_excl`."""
+        return span_start(self._intervals(), end_excl)
+
+    def mint_burn(self, from_block: int, to_block_excl: int) -> tuple[int, int]:
+        """(minted, burned) in raw units over [from_block, to_block_excl), as FINAL shows them.
+
+        Two sums, not their difference: UInt256 would wrap when more is burned than minted.
+        """
+        minted, burned = self._rows(
+            "SELECT sumIf(value, kind = 'mint'), sumIf(value, kind = 'burn') FROM transfers FINAL "
+            "WHERE block_number >= {a:UInt64} AND block_number < {b:UInt64} AND is_deleted = 0",
+            a=from_block, b=to_block_excl,
+        )[0]
+        return int(minted), int(burned)
+
+    def run_query(self, sql: str) -> tuple[list[str], list[tuple]]:
+        """A report query from sql/queries/: (column names, rows)."""
+        r = self._ch.query(sql)
+        return list(r.column_names), r.result_rows

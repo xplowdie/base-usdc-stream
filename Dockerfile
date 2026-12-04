@@ -16,6 +16,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --no-dev --no-install-project
 COPY usdc_stream ./usdc_stream
 COPY ops ./ops
+COPY sql ./sql
 RUN uv sync --no-dev && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 
 USER 10001

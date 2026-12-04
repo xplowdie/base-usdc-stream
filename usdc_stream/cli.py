@@ -20,7 +20,8 @@ from .demo import EXPECTED, Snapshot, reorg_demo
 from .hypersync import HyperSync
 from .producer import Producer
 from .rebuild import check_target, rebuild
-from .rpc import Rpc
+from .report import load_queries, write_report
+from .rpc import Rpc, RpcError
 from .runner import LIVE, RunConfig, run, tick
 from .store import Store
 
@@ -134,6 +135,17 @@ def _rebuild(db: str, prefix: str, yes: bool) -> int:
     return 0
 
 
+def _report(db: str) -> int:
+    """The supply check over the covered span, then sql/queries/. No HyperSync token needed."""
+    s = get_settings()
+    store = Store(s.clickhouse_url, db, password=s.clickhouse_password.get_secret_value())
+    try:
+        return write_report(Rpc(s.rpc_url), store, sys.stdout, load_queries())
+    except RpcError as e:
+        print(f"report: {e}", file=sys.stderr)
+        return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="usdc-stream")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -147,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
     rb.add_argument("--db", required=True, help="default or demo")
     rb.add_argument("--topics", required=True, help="that database's topic prefix: base or demo")
     rb.add_argument("--yes", action="store_true", help="required for any database but demo")
+    rp = sub.add_parser("report", help="supply reconciliation and the report queries")
+    rp.add_argument("--db", default="default", help="default (the live data) or demo")
     args = parser.parse_args(argv)
     if args.command == "reorg-demo":
         return _reorg_demo()
@@ -156,6 +170,8 @@ def main(argv: list[str] | None = None) -> int:
         return _backfill(args.from_block, args.to_block)
     if args.command == "rebuild":
         return _rebuild(args.db, args.topics, args.yes)
+    if args.command == "report":
+        return _report(args.db)
     return 2
 
 

@@ -1,0 +1,7 @@
+<!-- librdkafka statistics every 10 s, so system.kafka_consumers.rdkafka_stat carries the
+     per-partition consumer_lag that sql/queries/consumer_lag.sql reads. -->
+<clickhouse>
+    <kafka>
+        <statistics_interval_ms>10000</statistics_interval_ms>
+    </kafka>
+</clickhouse>
