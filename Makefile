@@ -59,7 +59,7 @@ report:
 aws-check:
 	uv run --extra aws python -m ops.aws_check --profile usdc-sandbox
 
-# --- AWS (main stack). aws-up and aws-down create or destroy paid resources: Ion's OK first. ---
+# --- AWS (main stack). aws-up and aws-down create or destroy paid resources: run them on purpose. ---
 
 # Once per laptop: the main stack's state lives in the base stack's bucket (backend.hcl, gitignored).
 aws-init:

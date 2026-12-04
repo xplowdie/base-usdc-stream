@@ -110,7 +110,7 @@ services:
     profiles: [app]
     build: .
     image: usdc-stream-ingester:latest
-    command: ["run"]   # the live loop arrives with Task 7; `run --rm ingester reorg-demo` works now
+    command: ["run"]   # the live loop; `docker compose --profile app run --rm ingester reorg-demo` for the demo
     mem_limit: 512m
     env_file:
       - path: .env

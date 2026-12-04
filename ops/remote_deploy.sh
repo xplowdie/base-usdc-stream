@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs on the EC2 instance as root, from the release directory, through `make aws-deploy` (SSM).
 #   demo: start Kafka + ClickHouse, create the topics, run the reorg demo once
-#   run:  the same, then the ingester in the background (the live loop arrives with Task 7)
+#   run:  the same, then the ingester (the live loop) in the background
 # Secrets are read here and never printed: the ClickHouse password is generated once per
 # instance (it lives as long as the instance's ClickHouse data); the HyperSync token comes from
 # SSM and may be missing in demo mode. The .env is written 600 by the image's own render-env.
