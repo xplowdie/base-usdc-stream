@@ -5,4 +5,5 @@
 !usdc_stream/
 !ops/
 !sql/
+!clickhouse/schema.sql.in
 **/__pycache__

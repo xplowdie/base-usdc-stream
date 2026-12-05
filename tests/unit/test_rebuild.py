@@ -89,3 +89,12 @@ def test_rebuild_reads_the_end_offsets_after_the_truncate(monkeypatch):
     rebuild.rebuild(Target(None, log), "unused:9092", "demo", "demo")
 
     assert log.index("truncate") < log.index("end offsets")
+
+
+def test_image_carries_the_schema_template():
+    # on EC2 every Python command runs in the image: rebuild cuts its statements from this file
+    root = pathlib.Path(__file__).resolve().parents[2]
+    rel = rebuild.SCHEMA.relative_to(root).as_posix()
+    assert rel == "clickhouse/schema.sql.in"
+    assert f"COPY {rel} ./{rel}" in (root / "Dockerfile").read_text().splitlines()
+    assert f"!{rel}" in (root / ".dockerignore").read_text().split()  # the build context allow-list
