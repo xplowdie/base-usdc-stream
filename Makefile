@@ -37,7 +37,7 @@ test:
 	uv run --extra aws pytest -m "not integration"
 
 test-integration:
-	uv run pytest -m integration
+	uv run pytest -m integration tests/integration
 
 # The correction path end to end on demo.* only (no HyperSync token). Exit 1 if wrong.
 reorg-demo:

@@ -1,6 +1,7 @@
 """make rebuild takes the database and the topics explicitly, never a default."""
 
 import pathlib
+import re
 import subprocess
 
 ROOT = pathlib.Path(__file__).parent.parent.parent
@@ -33,3 +34,11 @@ def test_topics_target_still_lists_every_topic():
 def test_report_defaults_to_the_live_data():
     assert "cli report\n" in make("-n", "report").stdout
     assert "cli report --db demo" in make("-n", "report", "DB=demo").stdout
+
+
+def test_integration_tests_collect_only_their_own_directory():
+    # collecting tests/unit imports boto3 (the `aws` extra), which the integration job does not
+    # install: the first CI run failed with ModuleNotFoundError before any test ran
+    assert "pytest -m integration tests/integration" in make("-n", "test-integration").stdout
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    assert re.search(r"^\s+- run: uv run pytest -m integration tests/integration$", ci, re.M)

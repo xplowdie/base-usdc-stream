@@ -70,7 +70,7 @@ jobs:
           echo "CLICKHOUSE_GRAFANA_PASSWORD=$g" >> "$GITHUB_ENV"
       - run: docker compose up -d --wait kafka clickhouse
       - run: make topics
-      - run: uv run pytest -m integration
+      - run: uv run pytest -m integration tests/integration
       - run: make reorg-demo
       - name: Service logs
         if: failure()
