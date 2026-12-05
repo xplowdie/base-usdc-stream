@@ -270,6 +270,11 @@ stack (state bucket, monthly budget) and a main stack (VPC, instance, artifacts 
   transfer, after the fact.
 - **`finalized` on an L2 is not L1 withdrawal finality.** It means the block derives from
   finalized L1 data; a withdrawal to L1 still waits for the fault-proof challenge period.
+- **Kafka has no authentication.** The broker listens on 127.0.0.1 only, but anyone with a shell
+  on the host can produce into the topics, a forged v3 row included.
+- **Schema changes reach only a new volume.** ClickHouse runs `clickhouse/init/` on an empty data
+  volume only; on existing data, apply a new statement by hand (every `CREATE` in them is
+  `IF NOT EXISTS`, so running a whole file again is safe).
 - **One Kafka broker** with replication factor 1: no failover. The finalize gate also relies on
   each topic having exactly one partition, which `make topics` checks.
 - **The quiet window is off by default.** `QUIET_WINDOW=18:45-20:30` stops `run` ticks and
