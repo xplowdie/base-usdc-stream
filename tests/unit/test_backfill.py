@@ -170,6 +170,46 @@ def test_a_run_ended_before_its_first_page_takes_no_other_runs_place():
     assert set(blocks) == set(range(800, 1000))
 
 
+class Killed(BaseException):
+    """The process dies here."""
+
+
+class DiesAfterAWatermark:
+    """A store whose process is killed right after its first watermark write reached ClickHouse."""
+
+    def __init__(self, store):
+        self._store = store
+
+    def __getattr__(self, name):
+        return getattr(self._store, name)
+
+    def set_watermark(self, name, block):
+        self._store.set_watermark(name, block)
+        raise Killed
+
+    def set_watermarks(self, blocks):
+        self._store.set_watermarks(blocks)
+        raise Killed
+
+
+def test_a_run_killed_after_its_first_page_leaves_no_mixed_watermarks():
+    # run 1 [900, 1000) stops at 929; run 2 [950, 1050) is killed right after its first page's
+    # watermark write; run 1 again must not resume at run 2's block (it would skip 930-949)
+    w = World({n: 1 for n in range(900, 1050)}, safe=1149, finalized=1099, hs_span=30)
+    hs, producer, store, ch = flowing(w)
+    clock = iter([NOON, NOON + timedelta(hours=7)])
+    go(hs, producer, store, 900, now_fn=lambda: next(clock), quiet_window="18:45-20:30")
+    with pytest.raises(Killed):
+        go(hs, producer, DiesAfterAWatermark(store), 950, to_block_excl=1050)
+    sent = len(producer.messages(".usdc.transfers"))
+
+    report = go(hs, producer, store, 900)
+
+    again = {m["block_number"] for m in producer.messages(".usdc.transfers")[sent:]}
+    assert set(range(930, 1000)) <= again
+    assert report.stopped is None
+
+
 def test_backfill_no_progress_page_stops():
     w = World({n: 1 for n in range(900, 1000)}, safe=1149, finalized=1099)
     hs, producer, store, ch = flowing(w)

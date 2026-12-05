@@ -185,6 +185,8 @@ def test_watermark_and_coverage_roundtrip(store, block_base):
     store.set_watermark(name, 5)
     store.set_watermark(name, 7)
     assert store.get_watermark(name) == 7
+    store.set_watermarks({name: 9, f"{name}_from": 3})  # one INSERT, both rows
+    assert (store.get_watermark(name), store.get_watermark(f"{name}_from")) == (9, 3)
 
     store.add_coverage(b, b + 10, "backfill")
     store.add_coverage(b + 10, b + 20, "live")

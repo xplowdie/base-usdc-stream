@@ -83,7 +83,12 @@ class Store:
         return rows[0][0] if rows else None
 
     def set_watermark(self, name: str, block: int) -> None:
-        self._ch.insert("watermark", [[name, block]], column_names=["name", "block"])
+        self.set_watermarks({name: block})
+
+    def set_watermarks(self, blocks: dict[str, int]) -> None:
+        """Several watermarks in one INSERT, one block: ClickHouse keeps all of them or none."""
+        self._ch.insert("watermark", [[n, b] for n, b in blocks.items()],
+                        column_names=["name", "block"])
 
     def safe_rows_below(self, block: int) -> int:
         """Transfers still `safe` below `block`; below the finalized watermark this must be 0."""

@@ -185,6 +185,9 @@ class FakeStore:
     def set_watermark(self, name: str, block: int) -> None:
         self.ch.watermarks[name] = block
 
+    def set_watermarks(self, blocks: dict[str, int]) -> None:
+        self.ch.watermarks.update(blocks)
+
     def safe_rows_below(self, block: int) -> int:
         return sum(m["state"] == "safe" and m["block_number"] < block
                    for m in self.ch.live_transfers())
