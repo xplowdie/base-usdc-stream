@@ -6,6 +6,7 @@ import pytest
 
 from tests.world import World, rig
 from usdc_stream.backfill import backfill
+from usdc_stream.hypersync import HyperSyncRateLimited
 from usdc_stream.runner import Topics
 from usdc_stream.store import is_covered
 
@@ -227,3 +228,34 @@ def test_coverage_gap_detected():
     assert is_covered(backfilled + [(200, 240)], 100, 250) is False  # finalized only to 239
     assert is_covered([(150, 200), (100, 160)], 100, 200) is True    # order and overlap
     assert is_covered([], 5, 5) is True  # an empty interval
+
+
+def test_backfill_clips_an_overshoot():
+    w = World({n: 1 for n in range(900, 1100)}, safe=1149, finalized=1099, hs_overshoot=50)
+    hs, producer, store, ch = flowing(w)
+
+    report = go(hs, producer, store, 900)
+
+    assert [m["block_number"] for m in producer.messages(".usdc.transfers")] == list(
+        range(900, 1000))
+    assert [m["block_number"] for m in producer.messages(".blocks")] == list(range(900, 1000))
+    assert (ch.watermarks["backfill"], report.next_block) == (999, 1000)
+
+
+def test_backfill_429_on_the_second_page_keeps_the_first():
+    w = World({n: 1 for n in range(900, 1000)}, safe=1149, finalized=1099, hs_span=30)
+    hs, producer, store, ch = flowing(w)
+
+    def rate_limit_after_first_page(topic, msgs):
+        if topic.endswith(".usdc.transfers") and producer.after_send is not None:
+            w.hs_429, producer.after_send = 2, None
+
+    producer.after_send = rate_limit_after_first_page
+    with pytest.raises(HyperSyncRateLimited):
+        go(hs, producer, store, 900)
+    assert ch.watermarks["backfill"] == 929 and ch.coverage == []
+
+    go(hs, producer, store, 900)  # the same command resumes
+    blocks = [m["block_number"] for m in producer.messages(".usdc.transfers")]
+    assert blocks == list(range(900, 1000))  # each once
+    assert ch.coverage == [(900, 1000, "backfill")]

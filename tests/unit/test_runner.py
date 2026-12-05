@@ -8,6 +8,7 @@ import pytest
 
 from tests.world import World, block_hash, rig
 from usdc_stream.heads import HeadState
+from usdc_stream.hypersync import HyperSyncRateLimited
 from usdc_stream.producer import ProduceError
 from usdc_stream.rpc import RpcRefused
 from usdc_stream.runner import CrossCheckError, RunConfig, Topics, run, tick
@@ -271,3 +272,72 @@ def test_run_survives_a_failed_tick(caplog):
 
     run(flaky, stop, poll_seconds=0)
     assert len(calls) == 2 and "refused twice" in caplog.text
+
+
+def finalized_blocks(producer) -> list[int]:
+    return [m["block_number"] for m in producer.messages(".blocks") if m["status"] == "finalized"]
+
+
+def test_pages_that_overshoot_to_block_are_clipped():
+    # HyperSync may answer past `to_block`: nothing beyond it is sent, no watermark passes it
+    w = World({n: 1 for n in range(100, 260)}, safe=199, finalized=150, hs_overshoot=50)
+    rpc, hs, producer, store, ch = rig(w, started_at=100)
+
+    go(w, rpc, hs, producer, store)
+
+    assert [m["block_number"] for m in v(producer, 1)] == list(range(100, 200))
+    assert [m["block_number"] for m in v(producer, 3)] == list(range(100, 151))
+    assert finalized_blocks(producer) == list(range(100, 151))
+    assert v(producer, 2) == []
+    assert (ch.watermarks["safe"], ch.watermarks["finalized"]) == (199, 150)
+
+
+def test_gate_holds_when_clickhouse_has_rows_up_to_exactly_f():
+    # "strictly above": a safe row at f itself does not prove that f's whole block was read
+    w = World({n: 1 for n in range(100, 151)}, safe=199, finalized=150)
+    rpc, hs, producer, store, ch = rig(w, started_at=100)
+
+    state = go(w, rpc, hs, producer, store)
+    assert v(producer, 3) == [] and ch.watermarks["finalized"] == 99
+
+    w.logs[205], w.safe = 1, 210  # a later transfer arrives
+    go(w, rpc, hs, producer, store, state)
+    assert ch.watermarks["finalized"] == 150
+
+
+def test_finalized_watermark_moves_page_by_page():
+    # Kafka fails on the second finalized page: the watermark stays at the end of the first
+    w = World({n: 1 for n in range(100, 200)}, safe=199, finalized=150, hs_span=20)
+    rpc, hs, producer, store, ch = rig(w, started_at=100)
+
+    def fail_after_first_v3(topic, msgs):
+        if topic.endswith(".usdc.transfers") and any(m["version"] == 3 for m in msgs):
+            producer.fail_topics = {"t.blocks"}
+
+    producer.after_send = fail_after_first_v3
+    with pytest.raises(ProduceError):
+        go(w, rpc, hs, producer, store)
+    assert ch.watermarks["finalized"] == 119
+    assert [m["block_number"] for m in v(producer, 3)] == list(range(100, 120))
+
+    producer.after_send, producer.fail_topics = None, set()
+    go(w, rpc, hs, producer, store, HeadState(199, 150, 199))
+    assert ch.watermarks["finalized"] == 150
+
+
+def test_hypersync_429_on_the_second_page_keeps_the_first():
+    w = World({n: 1 for n in range(100, 190)}, safe=189, finalized=50, hs_span=30)
+    rpc, hs, producer, store, ch = rig(w, started_at=100)
+
+    def rate_limit_after_first_page(topic, msgs):
+        if topic.endswith(".usdc.transfers") and producer.after_send is not None:
+            w.hs_429, producer.after_send = 2, None
+
+    producer.after_send = rate_limit_after_first_page
+    with pytest.raises(HyperSyncRateLimited):
+        go(w, rpc, hs, producer, store)
+    assert ch.watermarks["safe"] == 129
+
+    go(w, rpc, hs, producer, store, HeadState(189, 50, 189))
+    assert [m["block_number"] for m in v(producer, 1)] == list(range(100, 190))  # each once
+    assert ch.watermarks["safe"] == 189

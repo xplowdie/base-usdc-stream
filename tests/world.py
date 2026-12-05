@@ -42,12 +42,13 @@ def _pad(addr_byte: int) -> str:
 
 class World:
     def __init__(self, logs: dict[int, int], safe: int, finalized: int,
-                 archive: int | None = None, hs_span: int = 1_000_000):
+                 archive: int | None = None, hs_span: int = 1_000_000, hs_overshoot: int = 0):
         self.logs = dict(logs)  # block -> number of USDC transfers
         self.fork: dict[int, str] = {}
         self.safe, self.finalized = safe, finalized
         self.archive = safe + 10 if archive is None else archive
         self.hs_span = hs_span
+        self.hs_overshoot = hs_overshoot  # pages run this many blocks past `to_block`, logs too
         self.hs_429 = 0  # the next n HyperSync requests answer 429
         self.hs_stall = False  # pages make no progress (next_block = from_block)
         self.hs_requests: list[dict] = []
@@ -86,7 +87,8 @@ class World:
         if body.get("include_all_blocks"):
             blocks = [{"number": a, "hash": shout(self.hash_of(a))}] if a <= self.archive else []
             return self._page([{"blocks": blocks}], a + 1)
-        end = a if self.hs_stall else min(to, a + self.hs_span, self.archive + 1)
+        end = a if self.hs_stall else min(to + self.hs_overshoot, a + self.hs_span,
+                                          self.archive + 1)
         logs = [self._log(n, i) for n in range(a, end) for i in range(self.logs.get(n, 0))]
         blocks = [{"number": n, "hash": shout(self.hash_of(n)),
                    "timestamp": hex(1_733_000_000 + 2 * n)}
