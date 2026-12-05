@@ -184,10 +184,15 @@ make rebuild DB=default TOPICS=base CONFIRM=yes     # the live data
 ```
 
 It empties `transfers` and `blocks` only, reads both topics again with a new consumer group and
-waits until that group reaches the end offsets it read at the start. It works because the versions
+waits until that group reaches the end offsets read right after emptying them. It works because the versions
 do not depend on arrival order. `events`, `watermark` and `coverage` are not touched, so the
-latency figures stay reproducible. The live consumers keep running meanwhile; rows read twice
-collapse under `FINAL`. The test runs it on `demo` and checks that counts and sums are unchanged.
+latency figures stay reproducible. ClickHouse's live consumers keep running meanwhile; rows read
+twice collapse under `FINAL`. The test runs it on `demo` and checks that counts and sums are
+unchanged.
+
+Stop `run` first: finalization reads `transfers`, so a reorg met while the table is being refilled
+would go uncorrected. `rebuild` refuses while `safe` or `finalized` moved in the last 5 minutes;
+that is a guard against forgetting, not a lock.
 
 ### Repairing a wrong finalized row
 

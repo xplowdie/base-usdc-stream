@@ -4,6 +4,7 @@ import pathlib
 
 import pytest
 
+from usdc_stream import rebuild
 from usdc_stream.rebuild import check_target, rebuild_statements
 
 SCHEMA = pathlib.Path(__file__).parent.parent.parent / "clickhouse" / "init" / "002_demo.sql"
@@ -44,3 +45,47 @@ def test_check_target():
         check_target("default", "base", yes=False)
     with pytest.raises(ValueError):
         check_target("prod", "prod", yes=True)
+
+
+class Target:
+    """The store as rebuild uses it, recording what happens in which order."""
+
+    database = "demo"
+
+    def __init__(self, idle_s: float | None, log: list[str]):
+        self.idle_s, self.log = idle_s, log
+
+    def seconds_since_watermark(self, names):
+        assert set(names) == {"safe", "finalized"}
+        return self.idle_s
+
+    def truncate_transfers_and_blocks(self):
+        self.log.append("truncate")
+
+    def command(self, sql):
+        self.log.append("command")
+
+    def final_counts(self):
+        return 0, 0
+
+
+def test_rebuild_refuses_while_the_live_flow_writes_watermarks():
+    # finalization reads `transfers`, which a rebuild empties: a reorg met then would go uncorrected
+    log: list[str] = []
+    with pytest.raises(ValueError, match="stop `run`"):
+        rebuild.rebuild(Target(12.0, log), "unused:9092", "demo", "demo")
+    assert log == []  # refused before anything was touched
+
+
+def test_rebuild_reads_the_end_offsets_after_the_truncate(monkeypatch):
+    # a message the live consumer stores between the two would be truncated and never awaited
+    log: list[str] = []
+    monkeypatch.setattr(rebuild, "AdminClient", lambda conf: object())
+    monkeypatch.setattr(rebuild, "_end_offsets",
+                        lambda admin, topics: log.append("end offsets") or dict.fromkeys(topics, 0))
+    monkeypatch.setattr(rebuild, "_wait_committed", lambda admin, targets, timeout_s: None)
+    monkeypatch.setattr(rebuild, "_delete_groups", lambda admin, groups, wait_s: [])
+
+    rebuild.rebuild(Target(None, log), "unused:9092", "demo", "demo")
+
+    assert log.index("truncate") < log.index("end offsets")

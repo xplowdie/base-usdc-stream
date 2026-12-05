@@ -126,7 +126,11 @@ def _rebuild(db: str, prefix: str, yes: bool) -> int:
         return 2
     s = get_settings()
     store = Store(s.clickhouse_url, db, password=s.clickhouse_password.get_secret_value())
-    r = rebuild(store, s.kafka_bootstrap, db, prefix, yes=yes)
+    try:
+        r = rebuild(store, s.kafka_bootstrap, db, prefix, yes=yes)
+    except ValueError as e:
+        print(f"rebuild refused: {e}", file=sys.stderr)
+        return 2
     print(f"rebuilt {r.database} from {prefix}.* in {r.seconds} s: "
           f"{r.transfers} transfers, {r.blocks} blocks (FINAL)")
     if r.groups_left:

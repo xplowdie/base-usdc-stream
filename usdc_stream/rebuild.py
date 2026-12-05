@@ -1,12 +1,13 @@
 """`make rebuild DB=… TOPICS=…`: refill transfers and blocks of one database from Kafka alone.
 
 It works because the version is the finality step: the order messages arrive in does not matter.
-Steps: read the end offsets of both topics; TRUNCATE transfers and blocks (only these: events,
-watermark, coverage and fetch_stats stay as they are); attach a second pair of Kafka tables with
-a new consumer group, which starts from the earliest offset, and MVs into transfers and blocks
-only, never into events; wait until the new groups committed those end offsets; drop the pair and
-delete the groups. The live consumers keep running meanwhile: what both pairs read lands twice
-and FINAL keeps one. If it fails half-way, the topics still hold everything: run it again.
+Steps: refuse while the live flow is writing watermarks; TRUNCATE transfers and blocks (only
+these: events, watermark, coverage and fetch_stats stay as they are); read the end offsets of
+both topics; attach a second pair of Kafka tables with a new consumer group, which starts from
+the earliest offset, and MVs into transfers and blocks only, never into events; wait until the
+new groups committed those end offsets; drop the pair and delete the groups. The live consumers
+keep running meanwhile: what both pairs read lands twice and FINAL keeps one. If it fails
+half-way, the topics still hold everything: run it again.
 
 A dropped Kafka table's consumer stays a group member until its session times out (~45 s, even
 with DROP ... SYNC), so the groups can be deleted only after that; an empty group Kafka would
@@ -25,6 +26,10 @@ from confluent_kafka.admin import AdminClient, OffsetSpec
 SCHEMA = Path(__file__).resolve().parent.parent / "clickhouse" / "schema.sql.in"
 PAIRS = {"default": "base", "demo": "demo"}  # database -> topic prefix, as scripts/render_schema
 KINDS = ("transfers", "blocks")
+# `run` writes `safe` or `finalized` whenever the heads move, normally at least every ~80 s (the
+# safe head's measured lag is 11-77 s): five quiet minutes mean the flow is very likely stopped.
+# A guard, not a lock (a stalled chain or the quiet window also go quiet): stop `run` first.
+IDLE_S = 300.0
 DB = "{{DB}}"  # the template's placeholder
 
 
@@ -122,19 +127,26 @@ def _delete_groups(admin: AdminClient, groups: list[str], wait_s: float) -> list
 
 
 def rebuild(store, bootstrap: str, db: str, prefix: str, yes: bool = False,
-            timeout_s: float = 600.0, group_wait_s: float = 60.0) -> RebuildReport:
+            timeout_s: float = 600.0, group_wait_s: float = 60.0,
+            idle_s: float = IDLE_S) -> RebuildReport:
     check_target(db, prefix, yes)
     if store.database != db:
         raise ValueError(f"the store is on {store.database!r}, not {db!r}")
+    since = store.seconds_since_watermark(("safe", "finalized"))
+    if since is not None and since < idle_s:
+        raise ValueError(f"the live flow wrote a watermark {since:.0f} s ago: stop `run` and wait "
+                         f"until {idle_s:.0f} s have passed (finalization reads `transfers`, "
+                         f"which a rebuild empties)")
     group = f"clickhouse-{db}-rebuild-{int(time.time())}"
     topics = {kind: f"{prefix}.usdc.transfers" if kind == "transfers" else f"{prefix}.blocks"
               for kind in KINDS}
     admin = AdminClient({"bootstrap.servers": bootstrap})
-    ends = _end_offsets(admin, list(topics.values()))
     create, drop = rebuild_statements(db, prefix, group)
 
     started = time.monotonic()
     store.truncate_transfers_and_blocks()
+    # after the TRUNCATE: whatever the live consumer stored before it lies below these offsets
+    ends = _end_offsets(admin, list(topics.values()))
     try:
         for sql in create:
             store.command(sql)

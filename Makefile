@@ -45,6 +45,7 @@ reorg-demo:
 
 # Refill transfers and blocks of one database from its Kafka topics; events, watermark and
 # coverage stay. Both names are required: DB=demo TOPICS=demo, or DB=default TOPICS=base CONFIRM=yes.
+# Stop `run` first; it refuses while the live flow moved a watermark in the last 5 minutes.
 rebuild:
 	@test -n "$(DB)" && test -n "$(TOPICS)" || \
 		{ echo "usage: make rebuild DB=demo TOPICS=demo  (DB=default TOPICS=base CONFIRM=yes)" >&2; exit 2; }

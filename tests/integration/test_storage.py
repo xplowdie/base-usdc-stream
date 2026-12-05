@@ -187,6 +187,9 @@ def test_watermark_and_coverage_roundtrip(store, block_base):
     assert store.get_watermark(name) == 7
     store.set_watermarks({name: 9, f"{name}_from": 3})  # one INSERT, both rows
     assert (store.get_watermark(name), store.get_watermark(f"{name}_from")) == (9, 3)
+    # the rebuild guard: the server's clock, and None for a name never written
+    assert 0 <= store.seconds_since_watermark((name, "safe_never_written")) < 60
+    assert store.seconds_since_watermark(("never_written_anywhere",)) is None
 
     store.add_coverage(b, b + 10, "backfill")
     store.add_coverage(b + 10, b + 20, "live")

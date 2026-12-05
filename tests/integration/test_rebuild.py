@@ -24,9 +24,10 @@ def counts(ch) -> dict[str, int]:
 
 
 def test_rebuild_same_counts(ch, send, store, block_base):
+    # idle_s=0: the demo watermarks are test data, not a running flow
     # first rebuild: the tables become exactly what the topics hold (the reorg demo truncates
     # demo tables, the topics keep everything); its groups expire by themselves
-    rebuild(store, SETTINGS.kafka_bootstrap, "demo", "demo", group_wait_s=0)
+    rebuild(store, SETTINGS.kafka_bootstrap, "demo", "demo", group_wait_s=0, idle_s=0)
 
     b = block_base
 
@@ -56,7 +57,7 @@ def test_rebuild_same_counts(ch, send, store, block_base):
     store.set_watermark(f"test_{b}", b)
     before = counts(ch)
 
-    report = rebuild(store, SETTINGS.kafka_bootstrap, "demo", "demo")
+    report = rebuild(store, SETTINGS.kafka_bootstrap, "demo", "demo", idle_s=0)
 
     assert counts(ch) == before
     assert value_of(2) == str(2**200 + 2)  # the replay keeps the repair: it comes later in Kafka

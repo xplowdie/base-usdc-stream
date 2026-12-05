@@ -90,6 +90,13 @@ class Store:
         self._ch.insert("watermark", [[n, b] for n, b in blocks.items()],
                         column_names=["name", "block"])
 
+    def seconds_since_watermark(self, names: tuple[str, ...]) -> float | None:
+        """Seconds since any of `names` was last written, by the server's clock; None if never."""
+        [(n, ms)] = self._rows(
+            "SELECT count(), dateDiff('millisecond', max(updated_at), now64(3)) "
+            "FROM watermark WHERE name IN {names:Array(String)}", names=list(names))
+        return None if n == 0 else ms / 1000
+
     def safe_rows_below(self, block: int) -> int:
         """Transfers still `safe` below `block`; below the finalized watermark this must be 0."""
         return self._rows(
