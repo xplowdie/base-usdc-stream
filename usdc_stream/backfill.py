@@ -3,7 +3,7 @@
 Rules: only blocks the live flow already finalized (to_block_excl - 1 <= wm_finalized), so no
 reorg can touch them; by default up to `live_start`, where the flow began, so backfill + flow
 cover one continuous range. The `backfill` watermark (last block done) moves only after Kafka
-acknowledged the page, and `backfill_from` holds the first block of the run that moves it. A run
+acknowledged the page, then `backfill_from` takes the first block of the run that moved it. A run
 resumes only a run with the same first block that stopped before its end; any other range, a
 finished one sent again included (the repair path), is sent whole. The quiet window, a stop
 request or a page without progress end the run cleanly, before the next page. Coverage is
@@ -62,8 +62,6 @@ def backfill(
     resume = (done is not None and store.get_watermark("backfill_from") == from_block
               and from_block <= done < to_block_excl - 1)
     a = done + 1 if resume else from_block
-    if not resume:
-        store.set_watermark("backfill_from", from_block)
     rows = pages = wire = 0
     stopped: str | None = None
     while a < to_block_excl:
@@ -85,6 +83,10 @@ def backfill(
         send(producer, topics.transfers,
              [transfer_message(r, "finalized", observed) for r in batch])
         store.set_watermark("backfill", end - 1)
+        if not resume and pages == 1:
+            # after `backfill`, never before: until this run's first page is acknowledged, the
+            # watermark belongs to the previous run and must not be taken for this one
+            store.set_watermark("backfill_from", from_block)
         rows, a = rows + len(batch), end
         if stop is not None and stop.is_set() and a < to_block_excl:
             stopped = "stop"

@@ -150,6 +150,26 @@ def test_backfill_range_crossing_an_earlier_one_is_sent_whole():
     assert (report.rows, report.stopped) == (100, None)
 
 
+def test_a_run_ended_before_its_first_page_takes_no_other_runs_place():
+    # run 1 stops after one page; run 2 (another start) ends before its first page; run 2 again
+    # must send its whole range, not resume at run 1's watermark (coverage would then be false)
+    w = World({n: 1 for n in range(800, 1000)}, safe=1149, finalized=1099, hs_span=30)
+    hs, producer, store, ch = flowing(w)
+    evening = NOON + timedelta(hours=7)  # 19:00 at UTC+2, inside the window
+    clock = iter([NOON, evening])
+    go(hs, producer, store, 900, now_fn=lambda: next(clock), quiet_window="18:45-20:30")
+    assert ch.watermarks["backfill"] == 929
+    report = go(hs, producer, store, 800, now_fn=lambda: evening, quiet_window="18:45-20:30")
+    assert (report.stopped, report.pages) == ("quiet_window", 0)
+
+    report = go(hs, producer, store, 800, quiet_window="18:45-20:30")
+
+    assert w.hs_requests[1]["from_block"] == 800
+    assert (report.rows, report.stopped) == (200, None)
+    blocks = sorted(m["block_number"] for m in producer.messages(".usdc.transfers"))
+    assert set(blocks) == set(range(800, 1000))
+
+
 def test_backfill_no_progress_page_stops():
     w = World({n: 1 for n in range(900, 1000)}, safe=1149, finalized=1099)
     hs, producer, store, ch = flowing(w)
