@@ -3,9 +3,11 @@
 Rules: only blocks the live flow already finalized (to_block_excl - 1 <= wm_finalized), so no
 reorg can touch them; by default up to `live_start`, where the flow began, so backfill + flow
 cover one continuous range. The `backfill` watermark (last block done) moves only after Kafka
-acknowledged the page; a run resumes from it when it lies inside the requested range. The quiet
-window, a stop request or a page without progress end the run cleanly, before the next page.
-Coverage is recorded only when the whole range is done.
+acknowledged the page, and `backfill_from` holds the first block of the run that moves it. A run
+resumes only a run with the same first block that stopped before its end; any other range, a
+finished one sent again included (the repair path), is sent whole. The quiet window, a stop
+request or a page without progress end the run cleanly, before the next page. Coverage is
+recorded only when the whole range is done.
 """
 
 from __future__ import annotations
@@ -57,7 +59,11 @@ def backfill(
         raise ValueError(f"block {to_block_excl - 1} is above the finalized block {finalized}")
 
     done = store.get_watermark("backfill")
-    a = done + 1 if done is not None and from_block <= done + 1 <= to_block_excl else from_block
+    resume = (done is not None and store.get_watermark("backfill_from") == from_block
+              and from_block <= done < to_block_excl - 1)
+    a = done + 1 if resume else from_block
+    if not resume:
+        store.set_watermark("backfill_from", from_block)
     rows = pages = wire = 0
     stopped: str | None = None
     while a < to_block_excl:

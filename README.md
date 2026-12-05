@@ -117,15 +117,16 @@ SIGTERM or Ctrl-C stops the loop at the end of the current page or tick.
 
 ### Watermarks
 
-Four, in the `watermark` table. Each moves only after Kafka acknowledged every message before it,
-never on what ClickHouse has read; that gap is the consumer lag, which the report prints.
+Four, in the `watermark` table (`backfill_from`, beside `backfill`, only scopes resuming). Each
+moves only after Kafka acknowledged every message before it, never on what ClickHouse has read;
+that gap is the consumer lag, which the report prints.
 
 | Watermark | Written by | When it moves |
 |---|---|---|
 | `live_start` | `run`, once | on the very first start: the first block of the live flow; never moves again |
 | `safe` | `run` | after each safe page: `min(next_block, to_block) − 1` (the last block the page covered, whether or not it had transfers) |
 | `finalized` | `run` | after each finalized page (cross-check and gate passed, deletions and v3 rows acknowledged): the last block of the page |
-| `backfill` | `backfill` | after each page: the last block done; a stopped run resumes from it |
+| `backfill` | `backfill` | after each page: the last block done. `backfill_from` holds the first block of that run; only a run with the same `--from-block` that stopped before its end resumes, any other range is sent whole |
 
 The `coverage` table records each completed backfill range. Covered blocks are those ranges plus
 the live flow, `[live_start, finalized]`; the report checks only a gap-free span that ends at the
@@ -199,8 +200,9 @@ uv run python -m usdc_stream.cli backfill --from-block A --to-block B   # B: exc
 
 With equal versions, `FINAL` keeps the row inserted last
 (`test_resent_finalized_row_replaces_the_earlier_one`). The repair also comes later in the topic,
-so a rebuild replays it after the wrong row and keeps it (`test_rebuild_same_counts`). The range
-must not reach the block after the last backfill's watermark (see Known limits).
+so a rebuild replays it after the wrong row and keeps it (`test_rebuild_same_counts`). Blocks
+that an earlier backfill already sent are sent again in full
+(`test_backfill_sends_a_finished_range_again`).
 
 ## Reconciliations
 
@@ -271,10 +273,6 @@ stack (state bucket, monthly budget) and a main stack (VPC, instance, artifacts 
 - **Reorg correction is tested, not observed** on live data (above).
 - **A wrong v3 row at a key the finalized chain does not have** cannot be replaced by any message:
   it needs a manual delete in ClickHouse, and a rebuild would bring it back.
-- **`backfill` resumes from its watermark W** whenever block W + 1 lies in the requested range,
-  ends included. A range that reaches W + 1 is sent only from there: the same range twice, the
-  original backfill range again, or a range ending exactly at W + 1 sends nothing, records the
-  range as covered and still exits 0. A range wholly below W + 1, or above it, is sent in full.
 - **Grafana** is anonymous and read-only, bound to 127.0.0.1. Its ClickHouse user can run any
   `SELECT` on the live database and `system.kafka_consumers`, within 30 s and 512 MiB a query;
   put an authenticating proxy in front before exposing it.

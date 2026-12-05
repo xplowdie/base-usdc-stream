@@ -124,18 +124,30 @@ def test_repair_inside_a_finished_backfill_resends_v3():
     assert (report.rows, report.stopped) == (10, None)
 
 
-def test_resend_reaching_the_backfill_watermark_sends_nothing():
-    # a known limit (README): the resume rule takes any watermark inside [from, to], so a range
-    # that reaches the end of the last backfill starts there; here nothing is left to send
+def test_backfill_sends_a_finished_range_again():
+    # only a run that stopped before its end resumes; a finished range sent again is sent whole
     w = World({n: 1 for n in range(900, 1000)}, safe=1149, finalized=1099)
     hs, producer, store, ch = flowing(w)
     go(hs, producer, store, 900)
-    requests, sent = len(w.hs_requests), len(producer.messages(".usdc.transfers"))
+    sent = len(producer.messages(".usdc.transfers"))
 
     report = go(hs, producer, store, 900)  # the same range again
 
-    assert (report.rows, report.pages, report.stopped) == (0, 0, None)
-    assert (len(w.hs_requests), len(producer.messages(".usdc.transfers"))) == (requests, sent)
+    assert w.hs_requests[-1]["from_block"] == 900
+    assert (report.rows, report.next_block, report.stopped) == (100, 1000, None)
+    assert len(producer.messages(".usdc.transfers")) == sent + 100
+
+
+def test_backfill_range_crossing_an_earlier_one_is_sent_whole():
+    # the block after the earlier run's watermark (1000) lies inside [950, 1050): still from 950
+    w = World({n: 1 for n in range(900, 1050)}, safe=1149, finalized=1099)
+    hs, producer, store, ch = flowing(w)
+    go(hs, producer, store, 900, to_block_excl=1000)
+
+    report = go(hs, producer, store, 950, to_block_excl=1050)
+
+    assert (w.hs_requests[-1]["from_block"], w.hs_requests[-1]["to_block"]) == (950, 1050)
+    assert (report.rows, report.stopped) == (100, None)
 
 
 def test_backfill_no_progress_page_stops():
