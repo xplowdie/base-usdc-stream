@@ -115,3 +115,19 @@ def test_errors_do_not_leak_the_url():
     with pytest.raises(RpcError) as e:
         rpc(Node(httpx.Response(500, text="oops at " + URL))).head_numbers()
     assert "SECRETKEY" not in str(e.value)
+
+
+@pytest.mark.parametrize("reply, call", [
+    (httpx.Response(200, json={"jsonrpc": "2.0", "id": 1}), lambda r: r.head_numbers()),  # none
+    (httpx.Response(200, json=[1, 2]), lambda r: r.head_numbers()),                       # a list
+    (ok({"hash": "0xab"}), lambda r: r.head_numbers()),                     # a block without number
+    (ok({"number": "0x1"}), lambda r: r.block_hash(1)),                     # a block without hash
+    (ok({"number": "0x1", "hash": None}), lambda r: r.block_hash(1)),       # a null hash
+    (ok(None), lambda r: r.total_supply(5)),                                # eth_call null
+    (ok("0x"), lambda r: r.total_supply(5)),                                # eth_call empty
+])
+def test_unusable_answer_is_an_rpc_error(reply, call):
+    # an RpcError is transient for `run`; a KeyError or TypeError would end the process
+    with pytest.raises(RpcError, match="unusable answer") as e:
+        call(rpc(Node(reply)))
+    assert "SECRETKEY" not in str(e.value)

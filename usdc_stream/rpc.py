@@ -8,7 +8,8 @@ cause only: the URL can carry a provider key, so it never reaches a message or a
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
 import httpx
 
@@ -24,6 +25,15 @@ class RpcError(Exception):
 
 class RpcRefused(RpcError):
     """Rate limited or challenged twice in a row."""
+
+
+@contextmanager
+def _usable(what: str) -> Iterator[None]:
+    """A 200 answer that cannot be read is an RpcError, which `run` treats as transient."""
+    try:
+        yield
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError) as e:
+        raise RpcError(f"rpc {what}: unusable answer ({type(e).__name__})") from None
 
 
 def _refused(r: httpx.Response) -> bool:
@@ -64,10 +74,11 @@ class Rpc:
             reply = r.json()
         except ValueError:
             raise RpcError(f"rpc {method}: the answer is not JSON") from None
-        if "error" in reply:
-            err = reply["error"]
-            raise RpcError(f"rpc {method}: {err.get('code')} {str(err.get('message'))[:200]}")
-        return reply["result"]
+        with _usable(method):
+            if "error" in reply:
+                err = reply["error"]
+                raise RpcError(f"rpc {method}: {err.get('code')} {str(err.get('message'))[:200]}")
+            return reply["result"]
 
     def _block(self, tag: str) -> dict:
         block = self._call("eth_getBlockByNumber", [tag, False])
@@ -77,13 +88,21 @@ class Rpc:
 
     def head_numbers(self) -> tuple[int, int]:
         """(safe, finalized) block numbers."""
-        return int(self._block("safe")["number"], 16), int(self._block("finalized")["number"], 16)
+        safe, finalized = self._block("safe"), self._block("finalized")
+        with _usable("eth_getBlockByNumber"):
+            return int(safe["number"], 16), int(finalized["number"], 16)
 
     def block_hash(self, n: int) -> str:
-        return self._block(hex(n))["hash"]
+        block = self._block(hex(n))
+        with _usable("eth_getBlockByNumber"):
+            if not isinstance(block_hash := block["hash"], str):
+                raise TypeError(type(block_hash).__name__)
+            return block_hash
 
     def _usdc_call(self, data: str, block: int) -> int:
-        return int(self._call("eth_call", [{"to": USDC, "data": data}, hex(block)]), 16)
+        result = self._call("eth_call", [{"to": USDC, "data": data}, hex(block)])
+        with _usable("eth_call"):
+            return int(result, 16)
 
     def total_supply(self, block: int) -> int:
         return self._usdc_call(TOTAL_SUPPLY, block)

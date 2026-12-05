@@ -9,7 +9,8 @@ token, so it is never read into a message. Hashes are lower case from here on.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import httpx
@@ -31,6 +32,18 @@ class HyperSyncError(Exception):
 
 class HyperSyncRateLimited(HyperSyncError):
     """429 twice in a row."""
+
+
+@contextmanager
+def _usable(what: str) -> Iterator[None]:
+    """A 200 answer that cannot be read is a HyperSyncError, which `run` treats as transient.
+
+    Only the exception type goes into the message: the body may repeat the bearer token.
+    """
+    try:
+        yield
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError) as e:
+        raise HyperSyncError(f"hypersync {what}: unusable answer ({type(e).__name__})") from None
 
 
 @dataclass(frozen=True)
@@ -98,7 +111,9 @@ class HyperSync:
         return r
 
     def height(self) -> int:
-        return int(self._request("height").json()["height"])
+        r = self._request("height")
+        with _usable("height"):
+            return int(r.json()["height"])
 
     def page(self, from_block: int, to_block_excl: int) -> Page:
         body = {
@@ -107,26 +122,29 @@ class HyperSync:
             "logs": [{"address": [USDC.lower()], "topics": [[TRANSFER_TOPIC]]}],
             "field_selection": FIELDS,
         }
-        r = self._request(f"page [{from_block}, {to_block_excl})", body)
-        data = r.json()
-        blocks = {
-            int(b["number"]): (str(b["hash"]).lower(), int(str(b["timestamp"]), 16))
-            for chunk in data.get("data") or [] for b in chunk.get("blocks") or []
-        }
-        return Page(
-            logs=raw_logs(data),
-            blocks=blocks,
-            next_block=int(data["next_block"]),
-            archive_height=int(data["archive_height"]),
-            wire_bytes=r.num_bytes_downloaded,
-        )
+        what = f"page [{from_block}, {to_block_excl})"
+        r = self._request(what, body)
+        with _usable(what):
+            data = r.json()
+            blocks = {
+                int(b["number"]): (str(b["hash"]).lower(), int(str(b["timestamp"]), 16))
+                for chunk in data.get("data") or [] for b in chunk.get("blocks") or []
+            }
+            return Page(
+                logs=raw_logs(data),
+                blocks=blocks,
+                next_block=int(data["next_block"]),
+                archive_height=int(data["archive_height"]),
+                wire_bytes=r.num_bytes_downloaded,
+            )
 
     def block_hash(self, n: int) -> str:
         body = {"from_block": n, "to_block": n + 1, "include_all_blocks": True,
                 "field_selection": {"block": ["number", "hash"]}}
-        data = self._request(f"block {n}", body).json()
-        for chunk in data.get("data") or []:
-            for b in chunk.get("blocks") or []:
-                if int(b["number"]) == n:
-                    return str(b["hash"]).lower()
+        r = self._request(f"block {n}", body)
+        with _usable(f"block {n}"):
+            for chunk in r.json().get("data") or []:
+                for b in chunk.get("blocks") or []:
+                    if int(b["number"]) == n:
+                        return str(b["hash"]).lower()
         raise HyperSyncError(f"hypersync block {n}: not in the archive yet")

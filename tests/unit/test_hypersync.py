@@ -146,3 +146,22 @@ def test_network_error_hides_details():
     with pytest.raises(HyperSyncError) as e:
         hs.page(1, 2)
     assert TOKEN not in str(e.value) and e.value.__cause__ is None
+
+
+@pytest.mark.parametrize("reply", [
+    httpx.Response(200, text="<html>maintenance</html>"),                  # not JSON
+    httpx.Response(200, json={"data": [], "archive_height": 9}),           # no next_block
+    httpx.Response(200, json=["not", "an", "object"]),
+    httpx.Response(200, json={"data": [{"blocks": [{"number": "x"}]}], "next_block": 2,
+                              "archive_height": 9}),                       # a broken block
+])
+def test_unusable_answer_is_a_hypersync_error(reply):
+    # a HyperSyncError is transient for `run` (the tick fails, watermarks stay); anything else
+    # would end the process
+    with pytest.raises(HyperSyncError, match=r"page \[1, 2\): unusable answer") as e:
+        client(Server(reply)).page(1, 2)
+    assert TOKEN not in str(e.value) and "maintenance" not in str(e.value)
+    with pytest.raises(HyperSyncError, match="unusable answer"):
+        client(Server(reply)).height()
+    with pytest.raises(HyperSyncError):  # "unusable answer" or "not in the archive yet"
+        client(Server(reply)).block_hash(1)
