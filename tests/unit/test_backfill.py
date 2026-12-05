@@ -11,7 +11,8 @@ from usdc_stream.runner import Topics
 from usdc_stream.store import is_covered
 
 TOPICS = Topics("t.usdc.transfers", "t.blocks")
-NOON = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)  # 12:00 at UTC+2
+NOON = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
+EVENING = NOON + timedelta(hours=9)  # 19:00 UTC, inside the window 18:45-20:30
 
 
 def flowing(world, live_start=1000, finalized=1099):
@@ -76,7 +77,7 @@ def test_backfill_refuses_empty_range():
 def test_backfill_stops_at_quiet_window():
     w = World({n: 1 for n in range(900, 1000)}, safe=1149, finalized=1099, hs_span=30)
     hs, producer, store, ch = flowing(w)
-    clock = iter([NOON, NOON + timedelta(hours=7)])  # the second page would start at 19:00
+    clock = iter([NOON, EVENING])  # the second page would start inside the window
 
     report = go(hs, producer, store, 900, now_fn=lambda: next(clock), quiet_window="18:45-20:30")
 
@@ -88,7 +89,7 @@ def test_backfill_stops_at_quiet_window():
 def test_backfill_resumes():
     w = World({n: 1 for n in range(900, 1000)}, safe=1149, finalized=1099, hs_span=30)
     hs, producer, store, ch = flowing(w)
-    clock = iter([NOON, NOON + timedelta(hours=7)])
+    clock = iter([NOON, EVENING])
     go(hs, producer, store, 900, now_fn=lambda: next(clock), quiet_window="18:45-20:30")
 
     report = go(hs, producer, store, 900, quiet_window="18:45-20:30")
@@ -156,7 +157,7 @@ def test_a_run_ended_before_its_first_page_takes_no_other_runs_place():
     # must send its whole range, not resume at run 1's watermark (coverage would then be false)
     w = World({n: 1 for n in range(800, 1000)}, safe=1149, finalized=1099, hs_span=30)
     hs, producer, store, ch = flowing(w)
-    evening = NOON + timedelta(hours=7)  # 19:00 at UTC+2, inside the window
+    evening = EVENING
     clock = iter([NOON, evening])
     go(hs, producer, store, 900, now_fn=lambda: next(clock), quiet_window="18:45-20:30")
     assert ch.watermarks["backfill"] == 929
@@ -198,7 +199,7 @@ def test_a_run_killed_after_its_first_page_leaves_no_mixed_watermarks():
     # watermark write; run 1 again must not resume at run 2's block (it would skip 930-949)
     w = World({n: 1 for n in range(900, 1050)}, safe=1149, finalized=1099, hs_span=30)
     hs, producer, store, ch = flowing(w)
-    clock = iter([NOON, NOON + timedelta(hours=7)])
+    clock = iter([NOON, EVENING])
     go(hs, producer, store, 900, now_fn=lambda: next(clock), quiet_window="18:45-20:30")
     with pytest.raises(Killed):
         go(hs, producer, DiesAfterAWatermark(store), 950, to_block_excl=1050)

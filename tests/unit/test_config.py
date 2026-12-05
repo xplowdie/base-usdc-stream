@@ -1,5 +1,8 @@
 """Settings come from the environment and .env; secrets never show in repr."""
 
+import pytest
+from pydantic import ValidationError
+
 from usdc_stream.config import Settings, get_settings
 
 NAMES = ("KAFKA_BOOTSTRAP", "CLICKHOUSE_URL", "CLICKHOUSE_PASSWORD")
@@ -48,3 +51,12 @@ def test_run_settings(monkeypatch):
     s = Settings(_env_file=None)
     assert (s.max_mbps, s.hypersync_token.get_secret_value()) == (2.5, "hs-secret-token")
     assert "hs-secret-token" not in repr(s)
+
+
+def test_a_bad_quiet_window_fails_at_start(monkeypatch):
+    # not at the first tick: under `restart: unless-stopped` that would be a restart loop
+    monkeypatch.setenv("QUIET_WINDOW", "18:45-20:30 Mars/Olympus_Mons")
+    with pytest.raises(ValidationError, match="time zone"):
+        Settings(_env_file=None)
+    monkeypatch.setenv("QUIET_WINDOW", "18:45-20:30 Asia/Tokyo")
+    assert Settings(_env_file=None).quiet_window == "18:45-20:30 Asia/Tokyo"

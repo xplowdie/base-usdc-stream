@@ -278,8 +278,8 @@ stack (state bucket, monthly budget) and a main stack (VPC, instance, artifacts 
 - **One Kafka broker** with replication factor 1: no failover. The finalize gate also relies on
   each topic having exactly one partition, which `make topics` checks.
 - **The quiet window is off by default.** `QUIET_WINDOW=18:45-20:30` stops `run` ticks and
-  backfill pages during those local hours (time zone fixed in `usdc_stream/heads.py`); empty
-  means off.
+  backfill pages during those hours, in UTC unless an IANA time zone follows them
+  (`18:45-20:30 Asia/Tokyo`); empty means off.
 - **Reorg correction is tested, not observed** on live data (above).
 - **A wrong v3 row at a key the finalized chain does not have** cannot be replaced by any message:
   it needs a manual delete in ClickHouse, and a rebuild would bring it back.

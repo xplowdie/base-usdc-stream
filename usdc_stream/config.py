@@ -6,10 +6,13 @@ are ignored: the same file also feeds docker compose and later tasks' settings.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from .heads import in_quiet_window
 
 
 class Settings(BaseSettings):
@@ -24,8 +27,14 @@ class Settings(BaseSettings):
     hypersync_token: SecretStr = SecretStr("")
     rpc_url: str = "https://mainnet.base.org"
     max_mbps: float = 0.0  # average HyperSync download cap in Mbit/s; 0 = none
-    quiet_window: str = ""  # e.g. 18:45-20:30, Etc/GMT-2; empty = off
+    quiet_window: str = ""  # HH:MM-HH:MM in UTC, optionally followed by an IANA zone; empty = off
     poll_seconds: float = 10.0
+
+    @field_validator("quiet_window")
+    @classmethod
+    def _quiet_window_parses(cls, v: str) -> str:
+        in_quiet_window(datetime.now(UTC), v)  # raises ValueError on a bad window or zone
+        return v
 
 
 @lru_cache

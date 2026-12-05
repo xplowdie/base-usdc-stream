@@ -13,7 +13,7 @@ from usdc_stream.producer import ProduceError
 from usdc_stream.rpc import RpcRefused
 from usdc_stream.runner import CrossCheckError, RunConfig, Topics, run, tick
 
-NOW = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)  # 12:00 at UTC+2
+NOW = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
 CFG = RunConfig(topics=Topics("t.usdc.transfers", "t.blocks"))
 
 
@@ -226,7 +226,7 @@ def test_stop_between_pages():
 def test_quiet_window_skips_tick():
     w = World({n: 1 for n in range(100, 200)}, safe=199, finalized=150)
     rpc, hs, producer, store, ch = rig(w, started_at=100)
-    cfg = RunConfig(topics=CFG.topics, quiet_window="11:30-12:30")
+    cfg = RunConfig(topics=CFG.topics, quiet_window="09:30-10:30")
 
     prev = HeadState(safe=150, finalized=120, read_limit=150)
     assert go(w, rpc, hs, producer, store, state=prev, cfg=cfg) == prev
