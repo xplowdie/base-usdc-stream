@@ -93,6 +93,7 @@ Measured or checked values the code and README rely on. Each line says when and 
 | Corrections (`corrections.sql`) | 0 deleted transfers, 0 orphaned blocks | 2026-12-04 |
 | Net issuance, last 24 h held (`net_issuance_24h.sql`) | window 2026-12-03 13:50 → 2026-12-04 13:50 UTC, data from 04:27 UTC (the backfill reaches back ~9 h): 3,387 mints, 2,998 burns, net −59,329,439.93 USDC; 48,772 rows still safe | 2026-12-04 |
 | Largest transfers (`top_transfers.sql`) | the top 10 are five transactions, each moving 291–300 million USDC from one address and back to it in the same transaction (a flash-loan pattern) | 2026-12-04 |
+| Same span on Dune (`sql/dune/span_check.sql`, `erc20_base.evt_transfer`) | 2,266,213 transfers in [65840272, 66000272) and 62,249 in [66000272, 66004994]; 3,224 mints and 2,755 burns in the backfill; mints − burns −59,442,067.133130 USDC; in − out 0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb −24,550,664.253282, 0xe7030be388b8e247abe0c9fa876673e83fbcbd3c +528,347.308071, and 0 for the three pass-through addresses (0x8948…4f96, 0x5ac9…ebc5, 0x5767…81e8): every figure equal to ClickHouse | 2026-12-08 |
 
 ## Choices made from these facts
 

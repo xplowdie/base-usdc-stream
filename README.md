@@ -48,6 +48,7 @@ a diff of 0. Every value, with how it was measured, is in [docs/FACTS.md](docs/F
 | Corrections | 0 deleted transfers, 0 orphaned blocks |
 | Volume | 2,439,483 transfer messages; ≈ 5.3 million USDC transfers a day on Base; live traffic from HyperSync ≈ 0.54 GB a day |
 | Backfill | 2,266,213 transfers in 851 s (2,664 rows/s), 134 MB from HyperSync |
+| Same span on Dune, a separate index ([sql/dune/span_check.sql](sql/dune/span_check.sql)) | transfers, mints, burns, mints − burns and the five balances equal to ClickHouse, **diff 0** |
 
 ## Finality on Base
 
@@ -224,6 +225,12 @@ It exits 0 when both match, 1 on a diff, 2 when nothing is finalized and covered
 prints the queries in `sql/queries/`: consumer lag, net issuance over the last 24 hours held,
 the largest transfers, block → ClickHouse latency, corrections. The Grafana dashboard shows the
 same SQL files verbatim (a unit test keeps them equal).
+
+The same span was also checked once against a separate index, Dune's own ingestion of Base
+(`erc20_base.evt_transfer`): [sql/dune/span_check.sql](sql/dune/span_check.sql) counts the
+transfers, mints and burns and sums in − out for the busiest addresses, and every figure equals
+ClickHouse (run on 2026-12-08; figures in [docs/FACTS.md](docs/FACTS.md)). It needs a Dune plan
+that can execute queries, so it is not part of `make report`.
 
 ## How to reproduce
 
